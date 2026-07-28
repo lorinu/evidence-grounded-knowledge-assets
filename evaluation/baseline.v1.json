@@ -1,0 +1,23 @@
+{
+  "manifestVersion": "1.0.0",
+  "recordedOn": "2026-07-28",
+  "verificationStatus": "measured-on-synthetic-human-labeled-fixture",
+  "limitations": [
+    "MVP logic only; not live Xiaohongshu extraction",
+    "No live Xiaohongshu URL was accessed",
+    "Fake deterministic LLM and embedding providers were used"
+  ],
+  "metrics": {
+    "extractionFixtureSuccessRate": 1,
+    "evidenceBindingRate": 1,
+    "unsupportedClaimRate": 0,
+    "incorrectEvidenceRate": 0,
+    "retrievalRecallAt5": 1,
+    "sourceTraceabilityRate": 1
+  },
+  "configurations": {
+    "llmModel": "fake-grounded-v1",
+    "embeddingModel": "fake-embedding-v1",
+    "retrievalThreshold": 0.005
+  }
+}

@@ -1,0 +1,14 @@
+DROP TABLE IF EXISTS telemetry_metrics;
+DROP TABLE IF EXISTS card_search;
+DROP TABLE IF EXISTS indexing_outbox;
+DROP TABLE IF EXISTS embeddings;
+DROP TABLE IF EXISTS user_notes;
+DROP TABLE IF EXISTS ai_suggestions;
+DROP TABLE IF EXISTS point_evidence;
+DROP TABLE IF EXISTS knowledge_points;
+DROP TABLE IF EXISTS evidence_spans;
+DROP TABLE IF EXISTS card_versions;
+DROP TABLE IF EXISTS knowledge_cards;
+DROP TABLE IF EXISTS source_documents;
+DROP TABLE IF EXISTS workflow_runs;
+DROP TABLE IF EXISTS schema_migrations;

@@ -1,0 +1,32 @@
+{
+  "version": "1.0.0",
+  "labelAuthority": "human-authored synthetic fixture",
+  "scope": "MVP logic only; not live Xiaohongshu extraction",
+  "sources": [
+    {
+      "id": "ai-evaluation-fixture",
+      "title": "Evidence-grounded AI product evaluation",
+      "text": "AI product evaluation must combine offline metrics with human-reviewed bad cases.\n\nEvery evaluation result should record the model and prompt version for traceability.",
+      "expectedKnowledgePoints": [
+        {
+          "statement": "AI product evaluation must combine offline metrics with human-reviewed bad cases.",
+          "evidenceQuote": "AI product evaluation must combine offline metrics with human-reviewed bad cases."
+        },
+        {
+          "statement": "Every evaluation result should record the model and prompt version for traceability.",
+          "evidenceQuote": "Every evaluation result should record the model and prompt version for traceability."
+        }
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "query": "offline metrics human reviewed bad cases",
+      "expectedSourceId": "ai-evaluation-fixture"
+    },
+    {
+      "query": "model and prompt version traceability",
+      "expectedSourceId": "ai-evaluation-fixture"
+    }
+  ]
+}

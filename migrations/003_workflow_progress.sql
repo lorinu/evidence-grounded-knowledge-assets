@@ -1,0 +1,3 @@
+ALTER TABLE workflow_runs ADD COLUMN stage TEXT NOT NULL DEFAULT 'queued';
+ALTER TABLE workflow_runs ADD COLUMN processed_images INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE workflow_runs ADD COLUMN total_images INTEGER NOT NULL DEFAULT 0;

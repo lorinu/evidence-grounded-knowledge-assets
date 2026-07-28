@@ -1,0 +1,2 @@
+-- SQLite cannot safely drop these columns on every supported runtime.
+-- Restore from a pre-migration backup to reverse workflow progress metadata.

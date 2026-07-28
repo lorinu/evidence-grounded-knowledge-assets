@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1200" viewBox="0 0 1000 1200">
+  <rect width="1000" height="1200" fill="#f8f5ed"/>
+  <rect x="72" y="70" width="856" height="1060" rx="36" fill="#fffdf8" stroke="#d8d5ca" stroke-width="4"/>
+  <circle cx="126" cy="138" r="28" fill="#174f3e"/>
+  <rect x="176" y="116" width="290" height="22" rx="11" fill="#31463c"/>
+  <rect x="176" y="154" width="190" height="15" rx="8" fill="#a7b1ab"/>
+  <text x="100" y="285" fill="#17251f" font-family="Arial, sans-serif" font-size="42" font-weight="700">Human-in-the-loop</text>
+  <text x="100" y="345" fill="#17251f" font-family="Arial, sans-serif" font-size="30">AI 输出应被标记为草稿，</text>
+  <text x="100" y="393" fill="#17251f" font-family="Arial, sans-serif" font-size="30">不能默认拥有正式知识状态。</text>
+  <rect x="100" y="470" width="760" height="20" rx="10" fill="#dcece4"/>
+  <rect x="100" y="515" width="690" height="20" rx="10" fill="#dcece4"/>
+  <rect x="100" y="560" width="735" height="20" rx="10" fill="#dcece4"/>
+  <rect x="100" y="650" width="770" height="230" rx="20" fill="#edf5f0"/>
+  <path d="M180 810 L330 700 L470 790 L635 695 L790 820" fill="none" stroke="#174f3e" stroke-width="18"/>
+  <text x="100" y="1030" fill="#56625c" font-family="Arial, sans-serif" font-size="24">界面验收替身，不代表真实 OCR 测量。</text>
+</svg>

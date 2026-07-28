@@ -1,0 +1,66 @@
+{
+  "version": "1.0.0",
+  "labelAuthority": "human labels are authoritative; current regions await formal labels",
+  "scope": "User-authorized Xiaohongshu post used by the 2026-07-28 paired-model spike and real application workflow",
+  "source": {
+    "id": "authorized-xhs-ocr-spike-2026-07-28",
+    "orderedImageCount": 3,
+    "orderVerification": "verified from the matching target post .note-slider DOM order after excluding exact Swiper duplicate nodes and deduplicating immutable hashes",
+    "images": [
+      { "observedResourceIndex": 0, "imageHash": "b3be831ebc84f0c8632d86e4e1e01c4332df0a90d958580314a1fb8608e6cad5" },
+      { "observedResourceIndex": 1, "imageHash": "f248ef7c13372fab9302025821ad93d2c07266778036832f7ae61a7cd52ca5fd" },
+      { "observedResourceIndex": 2, "imageHash": "bb440671b0d65d6c20afe34e9896e8ffdba504ac8e5f487a5e62c84f0f06f288" }
+    ]
+  },
+  "liveApplicationRun": {
+    "status": "awaiting_review",
+    "processedImages": 3,
+    "totalImages": 3,
+    "ocrProvider": "alibaba-cloud-model-studio",
+    "ocrModel": "qwen-vl-ocr-2025-11-20",
+    "ocrRegionCount": 91,
+    "confidenceUnavailableCount": 91,
+    "humanVerifiedCount": 0,
+    "draftProvider": "deepseek",
+    "draftModel": "deepseek-v4-flash",
+    "draftKnowledgePointCount": 5,
+    "allDraftPointsGrounded": true
+  },
+  "modelRuns": [
+    {
+      "model": "qwen3.5-ocr",
+      "modelVersion": null,
+      "calls": 4,
+      "successes": 4,
+      "inputTokens": 10212,
+      "outputTokens": 5049,
+      "meanLatencyMs": 8095,
+      "estimatedCostCny": 0.015204,
+      "confidenceAvailable": false
+    },
+    {
+      "model": "qwen-vl-ocr-2025-11-20",
+      "modelVersion": "qwen-vl-ocr-2025-11-20",
+      "calls": 4,
+      "successes": 4,
+      "inputTokens": 10204,
+      "outputTokens": 4938,
+      "meanLatencyMs": 9047,
+      "estimatedCostCny": 0.00553,
+      "confidenceAvailable": false
+    }
+  ],
+  "regionLabels": [],
+  "draftReviews": [],
+  "retrievalCases": [],
+  "failureCases": [
+    {
+      "classification": "low_quality_region",
+      "humanDisposition": "requires region review before confirmation"
+    },
+    {
+      "classification": "confidence_unavailable",
+      "humanDisposition": "preserve null confidence and require human verification"
+    }
+  ]
+}

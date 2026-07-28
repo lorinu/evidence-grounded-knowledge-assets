@@ -1,0 +1,49 @@
+{
+  "name": "evidence-grounded-knowledge-assets",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Evidence-grounded, human-confirmed personal knowledge assets MVP",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env --watch --import tsx src/index.ts",
+    "build:web": "esbuild src/web/client.ts --bundle --format=esm --outfile=public/app.js",
+    "build": "npm run build:web && tsc -p tsconfig.build.json",
+    "start": "node --env-file-if-exists=.env dist/index.js",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:ui": "playwright test",
+    "evaluate": "tsx src/evaluation/run.ts",
+    "evaluate:ocr": "tsx src/evaluation/ocr-run.ts",
+    "reindex": "tsx src/cli/reindex.ts"
+  },
+  "dependencies": {
+    "@fastify/static": "^10.1.2",
+    "@langchain/langgraph": "^1.4.8",
+    "cheerio": "^1.1.2",
+    "fastify": "^5.10.0",
+    "playwright": "^1.62.0",
+    "undici": "^7.29.0",
+    "zod": "^4.3.6"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.12.1",
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.62.0",
+    "@types/node": "^24.10.9",
+    "esbuild": "^0.28.1",
+    "eslint": "^10.8.0",
+    "globals": "^17.0.0",
+    "tsx": "^4.21.0",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.54.0",
+    "vitest": "^4.0.18"
+  },
+  "overrides": {
+    "esbuild": "$esbuild"
+  }
+}
