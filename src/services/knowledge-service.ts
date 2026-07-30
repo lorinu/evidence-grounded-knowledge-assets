@@ -102,14 +102,58 @@ export class KnowledgeService {
       throw new Error("找不到可确认的知识卡片。");
     }
     if (!input.title.trim()) throw new Error("标题不能为空。");
-    const grounded = validateReviewedPoints(input.knowledgePoints, current.source, current.evidence);
     const reviewedAt = new Date().toISOString();
+    const requestedRevisions = new Map<string, string>();
+    for (const revision of input.evidenceRevisions ?? []) {
+      const reviewedText = revision.reviewedText.trim();
+      if (!reviewedText) throw new Error("整合文字段落不能为空。");
+      if (requestedRevisions.has(revision.evidenceId)) {
+        throw new Error("同一个整合文字段落不能重复提交修订。");
+      }
+      requestedRevisions.set(revision.evidenceId, reviewedText);
+    }
+    const reviewableEvidenceIds = new Set(input.knowledgePoints.flatMap((point) => point.evidenceIds));
+    if ([...requestedRevisions.keys()].some((evidenceId) => !reviewableEvidenceIds.has(evidenceId))) {
+      throw new Error("只能修订当前知识点引用的整合文字段落。");
+    }
+    const evidenceBlocks = (current.source.evidenceBlocks ?? []).map((block) => {
+      const reviewedText = requestedRevisions.get(block.evidenceId);
+      if (reviewedText === undefined) return block;
+      requestedRevisions.delete(block.evidenceId);
+      return {
+        ...block,
+        reviewedText,
+        reviewedBy: "user",
+        reviewedAt
+      };
+    });
+    if (requestedRevisions.size > 0) {
+      throw new Error("只能修订当前知识卡片引用的整合文字段落。");
+    }
+    const source = { ...current.source, evidenceBlocks };
+    const evidence = current.evidence.map((item) => {
+      const block = evidenceBlocks.find((candidate) => candidate.evidenceId === item.id);
+      if (!block) return item;
+      const quote = block.reviewedText ?? block.text;
+      return {
+        ...item,
+        quote,
+        originalQuote: block.text,
+        ...(block.reviewedText ? { reviewedText: block.reviewedText } : {}),
+        ...(block.reviewedBy ? { reviewedBy: block.reviewedBy } : {}),
+        ...(block.reviewedAt ? { reviewedAt: block.reviewedAt } : {}),
+        endOffset: quote.length
+      };
+    });
+    const grounded = validateReviewedPoints(input.knowledgePoints, source, evidence);
     const revised: KnowledgeCard = {
       ...current,
       status: "confirmed",
       indexStatus: "pending",
       title: input.title.trim(),
       knowledgePoints: grounded,
+      evidence,
+      source,
       userNotes: input.userNotes?.map((note) => note.trim()).filter(Boolean) ?? current.userNotes,
       reviewedAt,
       revision: current.revision + 1
@@ -119,8 +163,13 @@ export class KnowledgeService {
       current.knowledgePoints.length === revised.knowledgePoints.length &&
       current.knowledgePoints.every((point, index) =>
         point.statement === revised.knowledgePoints[index]?.statement
-      );
+      ) &&
+      (input.evidenceRevisions?.length ?? 0) === 0;
     this.repository.confirmCard(revised);
+    this.repository.recordMetric("card_review_confirmed", 1, {
+      cardId,
+      integratedEvidenceCount: new Set(grounded.flatMap((point) => point.evidenceIds)).size
+    });
     this.repository.recordMetric("draft_accepted", acceptedWithoutEdits ? 1 : 0, { cardId });
     this.repository.recordMetric("draft_edited", acceptedWithoutEdits ? 0 : 1, { cardId });
     const run = this.repository.getRunForCard(cardId);

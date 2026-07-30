@@ -72,9 +72,13 @@ for (const viewport of viewports) {
 
         if (route.name === "review") {
           await expect(page.locator(".image-evidence:visible").first()).toBeVisible();
-          await expect(page.getByText("服务商未提供置信度").filter({ visible: true }).first()).toBeVisible();
-          await expect(page.getByText(/qwen-vl-ocr-2025-11-20/u).filter({ visible: true }).first()).toBeVisible();
-          await expect(page.locator(".verify-ocr:visible").first()).toBeEnabled();
+          await expect(page.getByText("整合文字段落").filter({ visible: true }).first()).toBeVisible();
+          await expect(page.getByText("语义可靠性").filter({ visible: true }).first()).toBeVisible();
+          await expect(page.getByText("低").filter({ visible: true }).first()).toBeVisible();
+          await expect(page.locator(".evidence-block-review:visible").first()).toBeEditable();
+          await expect(page.locator(".verify-ocr")).toHaveCount(0);
+          await expect(page.getByText("请先逐条核验图片 OCR 证据")).toHaveCount(0);
+          await expect(page.getByRole("button", { name: /确认并入库/u })).toBeEnabled();
         }
 
         await saveReviewScreenshot(page, viewport.name, `${route.name}-populated`);

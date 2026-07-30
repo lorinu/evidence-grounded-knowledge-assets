@@ -45,6 +45,7 @@ export interface OcrBoundingBox {
 }
 
 export type OcrConfidenceSource = "provider" | "derived" | "unavailable";
+export type SemanticReliability = "high" | "medium" | "low" | "unknown";
 export type OcrOutcome =
   | "success"
   | "low_quality"
@@ -76,6 +77,43 @@ export interface OcrRegion {
   ocrProvider: string;
   ocrModel: string;
   ocrModelVersion: string;
+}
+
+export interface EvidenceBlockRegion {
+  regionId: string;
+  regionOrder: number;
+  text: string;
+  boundingBox: OcrBoundingBox;
+}
+
+export interface EvidenceBlock {
+  evidenceId: string;
+  imageId: string;
+  imageOrder: number;
+  imageHash: string;
+  order: number;
+  text: string;
+  reviewedText?: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
+  semanticReliability: SemanticReliability;
+  reliabilityReason: string;
+  assessmentProvider: string;
+  assessmentModel: string;
+  assessmentPromptVersion: string;
+  assessedAt: string;
+  boundingBox: OcrBoundingBox;
+  regions: EvidenceBlockRegion[];
+}
+
+export interface EvidenceAssessment {
+  evidenceId: string;
+  semanticReliability: SemanticReliability;
+  reliabilityReason: string;
+  assessmentProvider: string;
+  assessmentModel: string;
+  assessmentPromptVersion: string;
+  assessedAt: string;
 }
 
 export interface OcrCallMetadata {
@@ -131,10 +169,12 @@ export interface ExtractedContent {
   author?: string;
   blocks: SourceBlock[];
   rawText: string;
+  bodyText?: string;
   contentFingerprint: string;
   extractedAt: string;
   images?: SourceImage[];
   ocrRegions?: OcrRegion[];
+  evidenceBlocks?: EvidenceBlock[];
   ocrRuns?: OcrCallMetadata[];
 }
 
@@ -143,6 +183,10 @@ export interface EvidenceSpan {
   evidenceType: "text" | "image";
   locator: string;
   quote: string;
+  originalQuote?: string;
+  reviewedText?: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
   startOffset: number;
   endOffset: number;
   imageId?: string;
@@ -155,6 +199,13 @@ export interface EvidenceSpan {
   ocrProvider?: string;
   ocrModel?: string;
   ocrModelVersion?: string;
+  regionIds?: string[];
+  semanticReliability?: SemanticReliability;
+  reliabilityReason?: string;
+  assessmentProvider?: string;
+  assessmentModel?: string;
+  assessmentPromptVersion?: string;
+  assessedAt?: string;
 }
 
 export interface GroundedKnowledgePoint {
@@ -165,16 +216,18 @@ export interface GroundedKnowledgePoint {
   groundingStatus: "valid" | "invalid";
 }
 
-export interface GeneratedCardDraft {
+export interface GeneratedKnowledgeCandidate {
   title: string;
-  oneSentenceSummary: string;
-  knowledgePoints: Array<{
-    statement: string;
-    evidenceIds: string[];
-  }>;
+  viewpoint: string;
+  evidenceIds: string[];
   category: string;
   tags: string[];
   applicableScenarios: string[];
+}
+
+export interface GeneratedKnowledgeCards {
+  evidenceAssessments: EvidenceAssessment[];
+  knowledgeCards: GeneratedKnowledgeCandidate[];
 }
 
 export interface GenerationMetadata {
@@ -212,9 +265,15 @@ export interface ReviewKnowledgePoint {
   evidenceIds: string[];
 }
 
+export interface ReviewEvidenceRevision {
+  evidenceId: string;
+  reviewedText: string;
+}
+
 export interface ConfirmCardInput {
   title: string;
   knowledgePoints: ReviewKnowledgePoint[];
+  evidenceRevisions?: ReviewEvidenceRevision[];
   userNotes?: string[];
 }
 
@@ -239,6 +298,7 @@ export interface WorkflowRun {
   processedImages: number;
   totalImages: number;
   cardId?: string;
+  cardIds?: string[];
   failureCode?: string;
   failureMessage?: string;
   startedAt: string;

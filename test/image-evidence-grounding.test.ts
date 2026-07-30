@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  evidenceBlocksToEvidence,
   imageRegionsToEvidence,
   isEvidenceVerifiable,
   validateReviewedPoints
 } from "../src/domain/evidence.js";
+import { constructEvidenceBlocks } from "../src/domain/evidence-blocks.js";
 import type { ExtractedContent, OcrRegion, SourceImage } from "../src/domain/types.js";
 
 const image: SourceImage = {
@@ -81,19 +83,28 @@ describe("image evidence integrity", () => {
     })).toBe(false);
   });
 
-  it("blocks confirmation until a human verifies the original image region", () => {
+  it("allows card-level confirmation without changing historical region verification", () => {
     const unverified = region(false);
     const unverifiedEvidence = imageRegionsToEvidence([unverified]);
-    expect(() => validateReviewedPoints([{
-      statement: "Knowledge points need evidence.",
-      evidenceIds: [unverified.id]
-    }], content(unverified), unverifiedEvidence)).toThrow(/OCR/u);
-
-    const verified = region(true);
-    const verifiedEvidence = imageRegionsToEvidence([verified]);
     expect(validateReviewedPoints([{
       statement: "Knowledge points need evidence.",
-      evidenceIds: [verified.id]
-    }], content(verified), verifiedEvidence)).toHaveLength(1);
+      evidenceIds: [unverified.id]
+    }], content(unverified), unverifiedEvidence)).toHaveLength(1);
+    expect(unverified.humanVerified).toBe(false);
+  });
+
+  it("keeps Evidence Block image integrity as a hard confirmation boundary", () => {
+    const sourceRegion = region(false);
+    const blocks = constructEvidenceBlocks([sourceRegion]);
+    const source = { ...content(sourceRegion), evidenceBlocks: blocks };
+    const evidence = evidenceBlocksToEvidence(blocks, [sourceRegion]);
+    expect(validateReviewedPoints([{
+      statement: "Knowledge points need integrated evidence.",
+      evidenceIds: [blocks[0]!.evidenceId]
+    }], source, evidence)).toHaveLength(1);
+    expect(() => validateReviewedPoints([{
+      statement: "Knowledge points need integrated evidence.",
+      evidenceIds: [blocks[0]!.evidenceId]
+    }], source, [{ ...evidence[0]!, imageHash: "c".repeat(64) }])).toThrow(/证据/u);
   });
 });

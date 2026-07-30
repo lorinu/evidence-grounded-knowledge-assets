@@ -1,11 +1,12 @@
-import type { OcrRegion, SourceBlock } from "./types.js";
+import type { EvidenceBlock, SourceBlock } from "./types.js";
 import { normalizeText } from "../infrastructure/xiaohongshu-extractor.js";
 
 export type SegmentProvenance =
   | { evidenceType: "text"; locator: string; blockOrder: number }
   | {
     evidenceType: "image";
-    regionId: string;
+    evidenceId: string;
+    regionIds: string[];
     imageId: string;
     imageOrder: number;
     imageHash: string;
@@ -23,17 +24,15 @@ function canonicalText(value: string): string {
   return normalizeText(value).toLocaleLowerCase("zh-CN").replace(/\s+/gu, "");
 }
 
-function regionReadingOrder(left: OcrRegion, right: OcrRegion): number {
+function regionReadingOrder(left: EvidenceBlock, right: EvidenceBlock): number {
   return left.imageOrder - right.imageOrder
-    || left.boundingBox.y - right.boundingBox.y
-    || left.boundingBox.x - right.boundingBox.x
-    || left.regionOrder - right.regionOrder
-    || left.id.localeCompare(right.id);
+    || left.order - right.order
+    || left.evidenceId.localeCompare(right.evidenceId);
 }
 
 export function deduplicateAndOrderKnowledgeInput(
   blocks: SourceBlock[],
-  regions: OcrRegion[]
+  regions: EvidenceBlock[]
 ): OrderedKnowledgeInputSegment[] {
   const inputs: Array<{
     id: string;
@@ -51,15 +50,16 @@ export function deduplicateAndOrderKnowledgeInput(
         }
       })),
     ...[...regions].sort(regionReadingOrder).map((region) => ({
-      id: `image:${region.id}`,
-      text: normalizeText(region.correctedText ?? region.ocrText),
+      id: `image:${region.evidenceId}`,
+      text: normalizeText(region.text),
       provenance: {
         evidenceType: "image" as const,
-        regionId: region.id,
+          evidenceId: region.evidenceId,
+          regionIds: region.regions.map((item) => item.regionId),
         imageId: region.imageId,
         imageOrder: region.imageOrder,
         imageHash: region.imageHash,
-        regionOrder: region.regionOrder
+          regionOrder: region.order
       }
     }))
   ].filter((item) => item.text.length > 0);

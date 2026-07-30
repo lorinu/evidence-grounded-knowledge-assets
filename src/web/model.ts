@@ -2,6 +2,10 @@ export type Evidence = {
   id: string;
   evidenceType: "text" | "image";
   quote: string;
+  originalQuote?: string;
+  reviewedText?: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
   locator: string;
   startOffset?: number;
   endOffset?: number;
@@ -23,6 +27,13 @@ export type Evidence = {
   ocrModel?: string;
   ocrModelVersion?: string;
   imageUrl?: string;
+  regionIds?: string[];
+  semanticReliability?: "high" | "medium" | "low" | "unknown";
+  reliabilityReason?: string;
+  assessmentProvider?: string;
+  assessmentModel?: string;
+  assessmentPromptVersion?: string;
+  assessedAt?: string;
 };
 
 export type Point = {

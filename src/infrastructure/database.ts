@@ -3,6 +3,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type {
   EvidenceSpan,
+  EvidenceBlock,
   CardRevisionSummary,
   ExtractedContent,
   GenerationMetadata,
@@ -78,8 +79,8 @@ export class SqliteKnowledgeRepository implements KnowledgeRepository {
     this.database.prepare(`
       INSERT INTO workflow_runs(
         id, source_url, status, stage, processed_images, total_images,
-        card_id, failure_code, failure_message, started_at, completed_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        card_id, card_ids_json, failure_code, failure_message, started_at, completed_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       run.id,
       run.sourceUrl,
@@ -88,6 +89,7 @@ export class SqliteKnowledgeRepository implements KnowledgeRepository {
       run.processedImages,
       run.totalImages,
       run.cardId ?? null,
+      JSON.stringify(run.cardIds ?? []),
       run.failureCode ?? null,
       run.failureMessage ?? null,
       run.startedAt,
@@ -99,7 +101,7 @@ export class SqliteKnowledgeRepository implements KnowledgeRepository {
     this.database.prepare(`
       UPDATE workflow_runs
       SET status = ?, stage = ?, processed_images = ?, total_images = ?,
-          card_id = ?, failure_code = ?, failure_message = ?, completed_at = ?
+          card_id = ?, card_ids_json = ?, failure_code = ?, failure_message = ?, completed_at = ?
       WHERE id = ?
     `).run(
       run.status,
@@ -107,6 +109,7 @@ export class SqliteKnowledgeRepository implements KnowledgeRepository {
       run.processedImages,
       run.totalImages,
       run.cardId ?? null,
+      JSON.stringify(run.cardIds ?? []),
       run.failureCode ?? null,
       run.failureMessage ?? null,
       run.completedAt ?? null,
@@ -125,6 +128,7 @@ export class SqliteKnowledgeRepository implements KnowledgeRepository {
       processedImages: Number(found.processed_images),
       totalImages: Number(found.total_images),
       ...(found.card_id ? { cardId: String(found.card_id) } : {}),
+      cardIds: JSON.parse(String(found.card_ids_json ?? "[]")) as string[],
       ...(found.failure_code ? { failureCode: String(found.failure_code) } : {}),
       ...(found.failure_message ? { failureMessage: String(found.failure_message) } : {}),
       startedAt: String(found.started_at),
@@ -185,12 +189,16 @@ export class SqliteKnowledgeRepository implements KnowledgeRepository {
 
   saveDraft(card: KnowledgeCard): void {
     this.transaction(() => {
-      this.database.prepare(`
+      const sourceExists = !!this.database.prepare(
+        "SELECT 1 FROM source_documents WHERE id = ?"
+      ).get(card.sourceId);
+      if (!sourceExists) {
+        this.database.prepare(`
         INSERT INTO source_documents(
           id, source_url, canonical_url, title, author, raw_text, blocks_json,
           content_fingerprint, extracted_at
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(
+        `).run(
         card.sourceId,
         card.source.sourceUrl,
         card.source.canonicalUrl,
@@ -200,8 +208,11 @@ export class SqliteKnowledgeRepository implements KnowledgeRepository {
         JSON.stringify(card.source.blocks),
         card.source.contentFingerprint,
         card.source.extractedAt
-      );
-      this.insertImagesAndOcr(card.sourceId, card.source);
+        );
+        this.insertImagesAndOcr(card.sourceId, card.source);
+        this.insertEvidenceBlocks(card.sourceId, card.source.evidenceBlocks ?? []);
+        this.insertEvidence(card.sourceId, card.evidence);
+      }
       this.database.prepare(`
         INSERT INTO knowledge_cards(
           id, source_id, status, index_status, created_at, reviewed_at, deleted_at, current_revision
@@ -216,13 +227,13 @@ export class SqliteKnowledgeRepository implements KnowledgeRepository {
         card.deletedAt ?? null,
         card.revision
       );
-      this.insertEvidence(card.sourceId, card.evidence);
       this.insertVersion(card, "ai");
     });
   }
 
   confirmCard(card: KnowledgeCard): void {
     this.transaction(() => {
+      this.updateEvidenceBlocks(card.source.evidenceBlocks ?? []);
       this.insertVersion(card, "user");
       this.database.prepare(`
         UPDATE knowledge_cards
@@ -520,6 +531,67 @@ export class SqliteKnowledgeRepository implements KnowledgeRepository {
     }
   }
 
+  private insertEvidenceBlocks(sourceId: string, blocks: EvidenceBlock[]) {
+    const blockStatement = this.database.prepare(`
+      INSERT INTO evidence_blocks(
+        id, source_id, image_id, image_order, image_hash, block_order, text, bounding_box_json,
+        semantic_reliability, reliability_reason, assessment_provider, assessment_model,
+        assessment_prompt_version, assessed_at, reviewed_text, reviewed_by, reviewed_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    const regionStatement = this.database.prepare(`
+      INSERT INTO evidence_block_regions(evidence_block_id, region_id, region_order)
+      VALUES (?, ?, ?)
+    `);
+    for (const block of blocks) {
+      blockStatement.run(
+        block.evidenceId, sourceId, block.imageId, block.imageOrder, block.imageHash,
+        block.order, block.text, JSON.stringify(block.boundingBox),
+        block.semanticReliability, block.reliabilityReason, block.assessmentProvider,
+        block.assessmentModel, block.assessmentPromptVersion, block.assessedAt,
+        block.reviewedText ?? null, block.reviewedBy ?? null, block.reviewedAt ?? null
+      );
+      for (const [index, region] of block.regions.entries()) {
+        regionStatement.run(block.evidenceId, region.regionId, index);
+      }
+    }
+  }
+
+  private updateEvidenceBlocks(blocks: EvidenceBlock[]) {
+    const update = this.database.prepare(`
+      UPDATE evidence_blocks
+      SET semantic_reliability = ?, reliability_reason = ?, assessment_provider = ?,
+          assessment_model = ?, assessment_prompt_version = ?, assessed_at = ?,
+          reviewed_text = ?, reviewed_by = ?, reviewed_at = ?
+      WHERE id = ?
+    `);
+    const revision = this.database.prepare(`
+      INSERT OR IGNORE INTO evidence_block_revisions(
+        evidence_block_id, reviewed_text, reviewed_by, reviewed_at
+      ) VALUES (?, ?, ?, ?)
+    `);
+    for (const block of blocks) {
+      const result = update.run(
+        block.semanticReliability,
+        block.reliabilityReason,
+        block.assessmentProvider,
+        block.assessmentModel,
+        block.assessmentPromptVersion,
+        block.assessedAt,
+        block.reviewedText ?? null,
+        block.reviewedBy ?? null,
+        block.reviewedAt ?? null,
+        block.evidenceId
+      );
+      if (Number(result.changes) !== 1) {
+        throw new Error(`Evidence Block ${block.evidenceId} was not found.`);
+      }
+      if (block.reviewedText && block.reviewedBy && block.reviewedAt) {
+        revision.run(block.evidenceId, block.reviewedText, block.reviewedBy, block.reviewedAt);
+      }
+    }
+  }
+
   private insertVersion(card: KnowledgeCard, createdBy: "ai" | "user") {
     this.database.prepare(`
       INSERT INTO card_versions(
@@ -547,11 +619,16 @@ export class SqliteKnowledgeRepository implements KnowledgeRepository {
     const imageLinkStatement = this.database.prepare(`
       INSERT INTO point_image_evidence(point_id, region_id) VALUES (?, ?)
     `);
+    const blockLinkStatement = this.database.prepare(`
+      INSERT INTO point_block_evidence(point_id, evidence_block_id) VALUES (?, ?)
+    `);
     const evidenceMap = new Map(card.evidence.map((item) => [item.id, item]));
     for (const point of card.knowledgePoints) {
       pointStatement.run(point.id, card.id, card.revision, point.statement, point.groundingStatus);
       for (const evidenceId of point.evidenceIds) {
-        if (evidenceMap.get(evidenceId)?.evidenceType === "image") {
+        if (evidenceMap.get(evidenceId)?.regionIds?.length) {
+          blockLinkStatement.run(point.id, evidenceId);
+        } else if (evidenceMap.get(evidenceId)?.evidenceType === "image") {
           imageLinkStatement.run(point.id, evidenceId);
         } else {
           textLinkStatement.run(point.id, evidenceId);
@@ -647,6 +724,37 @@ export class SqliteKnowledgeRepository implements KnowledgeRepository {
     if (images.length > 0) source.images = images;
     if (ocrRegions.length > 0) source.ocrRegions = ocrRegions;
     if (ocrRuns.length > 0) source.ocrRuns = ocrRuns;
+    const evidenceBlocks = rows(this.database.prepare(`
+      SELECT * FROM evidence_blocks WHERE source_id = ? ORDER BY block_order
+    `).all(String(cardRow.source_id))).map((item): EvidenceBlock => ({
+      evidenceId: String(item.id),
+      imageId: String(item.image_id),
+      imageOrder: Number(item.image_order),
+      imageHash: String(item.image_hash),
+      order: Number(item.block_order),
+      text: String(item.text),
+      ...(item.reviewed_text ? { reviewedText: String(item.reviewed_text) } : {}),
+      ...(item.reviewed_by ? { reviewedBy: String(item.reviewed_by) } : {}),
+      ...(item.reviewed_at ? { reviewedAt: String(item.reviewed_at) } : {}),
+      semanticReliability: item.semantic_reliability as EvidenceBlock["semanticReliability"],
+      reliabilityReason: String(item.reliability_reason),
+      assessmentProvider: String(item.assessment_provider),
+      assessmentModel: String(item.assessment_model),
+      assessmentPromptVersion: String(item.assessment_prompt_version),
+      assessedAt: String(item.assessed_at),
+      boundingBox: JSON.parse(String(item.bounding_box_json)) as EvidenceBlock["boundingBox"],
+      regions: rows(this.database.prepare(`
+        SELECT r.* FROM ocr_regions r
+        JOIN evidence_block_regions ebr ON ebr.region_id = r.id
+        WHERE ebr.evidence_block_id = ? ORDER BY ebr.region_order
+      `).all(String(item.id))).map((region) => ({
+        regionId: String(region.id),
+        regionOrder: Number(region.region_order),
+        text: String(region.corrected_text ?? region.ocr_text),
+        boundingBox: JSON.parse(String(region.bounding_box_json)) as EvidenceBlock["boundingBox"]
+      }))
+    }));
+    if (evidenceBlocks.length > 0) source.evidenceBlocks = evidenceBlocks;
     const evidence = rows(this.database.prepare(`
       SELECT id, locator, quote, start_offset, end_offset
       FROM evidence_spans WHERE source_id = ? ORDER BY start_offset
@@ -676,6 +784,40 @@ export class SqliteKnowledgeRepository implements KnowledgeRepository {
       ocrModel: region.ocrModel,
       ocrModelVersion: region.ocrModelVersion
     })));
+    evidence.unshift(...evidenceBlocks.map((block): EvidenceSpan => {
+      const effectiveText = block.reviewedText ?? block.text;
+      return {
+      id: block.evidenceId,
+      evidenceType: "image",
+      locator: `image-${String(block.imageOrder + 1).padStart(4, "0")}:block-${String(block.order + 1).padStart(4, "0")}`,
+      quote: effectiveText,
+      originalQuote: block.text,
+      ...(block.reviewedText ? { reviewedText: block.reviewedText } : {}),
+      ...(block.reviewedBy ? { reviewedBy: block.reviewedBy } : {}),
+      ...(block.reviewedAt ? { reviewedAt: block.reviewedAt } : {}),
+      startOffset: 0,
+      endOffset: effectiveText.length,
+      imageId: block.imageId,
+      imageOrder: block.imageOrder,
+      imageHash: block.imageHash,
+      boundingBox: block.boundingBox,
+      confidence: null,
+      confidenceSource: "unavailable",
+      humanVerified: block.regions.every((blockRegion) =>
+        ocrRegions.find((region) => region.id === blockRegion.regionId)?.humanVerified === true
+      ),
+      ocrProvider: ocrRegions.find((region) => region.id === block.regions[0]?.regionId)?.ocrProvider ?? "unknown",
+      ocrModel: ocrRegions.find((region) => region.id === block.regions[0]?.regionId)?.ocrModel ?? "unknown",
+      ocrModelVersion: ocrRegions.find((region) => region.id === block.regions[0]?.regionId)?.ocrModelVersion ?? "unknown",
+      regionIds: block.regions.map((region) => region.regionId),
+      semanticReliability: block.semanticReliability,
+      reliabilityReason: block.reliabilityReason,
+      assessmentProvider: block.assessmentProvider,
+      assessmentModel: block.assessmentModel,
+      assessmentPromptVersion: block.assessmentPromptVersion,
+      assessedAt: block.assessedAt
+      };
+    }));
     const points = rows(this.database.prepare(`
       SELECT * FROM knowledge_points WHERE card_id = ? AND revision = ? ORDER BY rowid
     `).all(cardId, revision)).map((item): GroundedKnowledgePoint => ({
@@ -688,7 +830,10 @@ export class SqliteKnowledgeRepository implements KnowledgeRepository {
         ).all(String(item.id))).map((link) => String(link.evidence_id)),
         ...rows(this.database.prepare(
           "SELECT region_id FROM point_image_evidence WHERE point_id = ?"
-        ).all(String(item.id))).map((link) => String(link.region_id))
+        ).all(String(item.id))).map((link) => String(link.region_id)),
+        ...rows(this.database.prepare(
+          "SELECT evidence_block_id FROM point_block_evidence WHERE point_id = ?"
+        ).all(String(item.id))).map((link) => String(link.evidence_block_id))
       ]
     }));
     const suggestions = rows(this.database.prepare(`

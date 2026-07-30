@@ -1,19 +1,23 @@
 import { z } from "zod";
 import type { EvidenceSpan, ExtractedContent } from "./types.js";
 
-export const KNOWLEDGE_CARD_PROMPT_VERSION = "grounded-mixed-evidence-card-v2";
-export const KNOWLEDGE_CARD_SCHEMA_VERSION = "knowledge-card-v2";
+export const KNOWLEDGE_CARD_PROMPT_VERSION = "integrated-evidence-review-v2";
+export const KNOWLEDGE_CARD_SCHEMA_VERSION = "knowledge-cards-v4";
 
-export const generatedCardDraftSchema = z.object({
-  title: z.string().trim().min(1).max(120),
-  oneSentenceSummary: z.string().trim().min(1).max(300),
-  knowledgePoints: z.array(z.object({
-    statement: z.string().trim().min(1).max(500),
-    evidenceIds: z.array(z.string().trim().min(1)).min(1)
-  }).strict()).min(1).max(12),
-  category: z.string().trim().min(1).max(80),
-  tags: z.array(z.string().trim().min(1).max(40)).max(12),
-  applicableScenarios: z.array(z.string().trim().min(1).max(300)).max(8)
+export const generatedKnowledgeCardsSchema = z.object({
+  evidence_assessments: z.array(z.object({
+    evidence_id: z.string().trim().min(1),
+    semantic_reliability: z.enum(["high", "medium", "low", "unknown"]),
+    reliability_reason: z.string().trim().min(1).max(500)
+  }).strict()).max(200),
+  knowledge_cards: z.array(z.object({
+    title: z.string().trim().min(1).max(120),
+    viewpoint: z.string().trim().min(1).max(800),
+    evidence_ids: z.array(z.string().trim().min(1)).min(1),
+    category: z.string().trim().min(1).max(80),
+    tags: z.array(z.string().trim().min(1).max(40)).max(12),
+    applicable_scenarios: z.array(z.string().trim().min(1).max(300)).max(8)
+  }).strict()).min(1).max(24)
 }).strict();
 
 export function buildGroundedCardPrompt(
@@ -33,20 +37,28 @@ export function buildGroundedCardPrompt(
     } : {})
   }));
   return [
-    "Create one personal knowledge-card draft using only the supplied textual evidence.",
-    "Every knowledge point must cite at least one exact evidenceId from EVIDENCE_CATALOG.",
+    "Assess every image-derived Evidence Block and create a content-determined set of personal knowledge cards.",
+    "Semantic reliability means paragraph coherence, completeness, and consistency with the post body and neighboring blocks.",
+    "It is not OCR character accuracy and must never be presented as provider confidence.",
+    "For every image-derived Evidence Block return high, medium, low, or unknown plus a concise reason.",
+    "Identify topics and combine evidence blocks supporting the same complete viewpoint.",
+    "Do not generate one card per sentence or per evidence block.",
+    "A sentence that cannot independently express a viewpoint must stay as context.",
+    "An example must stay with the conclusion it explains and must not become its own card.",
+    "Every card must cite at least one exact evidence_id from EVIDENCE_CATALOG.",
     "Body text and image OCR text are both textual evidence. Never infer objects, charts,",
     "layout meaning, emotion, identity, or any other non-text visual information.",
     "Do not invent facts. Put useful extrapolations only in applicableScenarios.",
-    "Return JSON only. The top-level object must contain title, oneSentenceSummary,",
-    "knowledgePoints, category, tags, and applicableScenarios. Do not wrap it in",
-    "knowledgeCard, result, data, or any other envelope.",
+    "Return JSON only with the top-level fields evidence_assessments and knowledge_cards.",
     "Use exactly this JSON shape and these field names:",
-    '{"title":"string","oneSentenceSummary":"string","knowledgePoints":[',
-    '{"statement":"string","evidenceIds":["exact evidenceId"]}],',
-    '"category":"string","tags":["string"],"applicableScenarios":["string"]}',
+    '{"evidence_assessments":[{"evidence_id":"exact image Evidence Block id",',
+    '"semantic_reliability":"high|medium|low|unknown","reliability_reason":"string"}],',
+    '"knowledge_cards":[{"title":"string","viewpoint":"complete viewpoint",',
+    '"evidence_ids":["exact evidenceId"],"category":"string","tags":["string"],',
+    '"applicable_scenarios":["explicitly non-grounded suggestion"]}]}',
     `SOURCE_TITLE: ${content.title}`,
     `SOURCE_URL: ${content.canonicalUrl}`,
+    `SOURCE_BODY_TEXT: ${content.bodyText ?? content.rawText}`,
     `EVIDENCE_CATALOG: ${JSON.stringify(evidenceCatalog)}`
   ].join("\n");
 }

@@ -30,6 +30,10 @@ const knowledgePointInput = z.object({
 const reviewBody = z.object({
   title: z.string().min(1),
   knowledgePoints: z.array(knowledgePointInput).min(1),
+  evidenceRevisions: z.array(z.object({
+    evidenceId: z.string().min(1),
+    reviewedText: z.string().trim().min(1).max(20_000)
+  })).max(100).optional(),
   userNotes: z.array(z.string()).optional()
 });
 const deleteBody = z.object({ confirm: z.literal(true) });
@@ -165,6 +169,7 @@ export async function createApp(dependencies: AppDependencies): Promise<FastifyI
       const input = {
         title: parsed.title,
         knowledgePoints: parsed.knowledgePoints,
+        ...(parsed.evidenceRevisions ? { evidenceRevisions: parsed.evidenceRevisions } : {}),
         ...(parsed.userNotes ? { userNotes: parsed.userNotes } : {})
       };
       const card = await service.confirm(String((request.params as { id: string }).id), input);
@@ -181,6 +186,7 @@ export async function createApp(dependencies: AppDependencies): Promise<FastifyI
       const input = {
         title: parsed.title,
         knowledgePoints: parsed.knowledgePoints,
+        ...(parsed.evidenceRevisions ? { evidenceRevisions: parsed.evidenceRevisions } : {}),
         ...(parsed.userNotes ? { userNotes: parsed.userNotes } : {})
       };
       const card = await service.confirm(String((request.params as { id: string }).id), input);

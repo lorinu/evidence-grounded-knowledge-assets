@@ -4,7 +4,7 @@ import type { EmbeddingProvider, KnowledgeGenerator, OcrProvider } from "../doma
 import type {
   ExtractedContent,
   EvidenceSpan,
-  GeneratedCardDraft,
+  GeneratedKnowledgeCards,
   OcrImageInput,
   OcrResult
 } from "../domain/types.js";
@@ -21,20 +21,30 @@ export class FakeKnowledgeGenerator implements KnowledgeGenerator {
 
   constructor(readonly model = "fake-grounded-v1") {}
 
-  async generate(content: ExtractedContent, evidence: EvidenceSpan[]): Promise<GeneratedCardDraft> {
-    const evidenceIds = evidence.map((item) => item.id);
-    const candidates = sentences(content.rawText).slice(0, 3);
-    const points = candidates.length > 0 ? candidates : [content.rawText.slice(0, 120)];
+  async generate(content: ExtractedContent, evidence: EvidenceSpan[]): Promise<GeneratedKnowledgeCards> {
+    const candidates = sentences(content.rawText);
+    const viewpoint = candidates.join(" ") || content.rawText.slice(0, 800);
+    const assessedAt = new Date().toISOString();
     return {
-      title: content.title || points[0]?.slice(0, 40) || "未命名知识卡片",
-      oneSentenceSummary: points[0] ?? "没有可用摘要",
-      knowledgePoints: points.map((statement, index) => ({
-        statement,
-        evidenceIds: evidenceIds[index] ? [evidenceIds[index]] : evidenceIds[0] ? [evidenceIds[0]] : []
-      })),
+      evidenceAssessments: evidence
+        .filter((item) => item.evidenceType === "image" && item.regionIds?.length)
+        .map((item) => ({
+          evidenceId: item.id,
+          semanticReliability: "high",
+          reliabilityReason: "The integrated paragraph is coherent with the supplied context.",
+          assessmentProvider: this.provider,
+          assessmentModel: this.model,
+          assessmentPromptVersion: "integrated-evidence-review-v2",
+          assessedAt
+        })),
+      knowledgeCards: [{
+      title: content.title || viewpoint.slice(0, 40) || "未命名知识卡片",
+      viewpoint,
+      evidenceIds: evidence.map((item) => item.id),
       category: "AI 产品学习",
       tags: ["AI", "产品学习", "收藏"],
       applicableScenarios: ["用于回顾收藏内容并支持后续项目检索"]
+      }]
     };
   }
 }

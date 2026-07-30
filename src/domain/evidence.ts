@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type {
   EvidenceSpan,
+  EvidenceBlock,
   ExtractedContent,
   GroundedKnowledgePoint,
   OcrRegion,
@@ -54,6 +55,27 @@ export function segmentEvidence(content: ExtractedContent): EvidenceSpan[] {
 
 export function isEvidenceVerifiable(content: ExtractedContent, evidence: EvidenceSpan): boolean {
   if (evidence.evidenceType === "image") {
+    if (evidence.regionIds?.length) {
+      const block = content.evidenceBlocks?.find((candidate) => candidate.evidenceId === evidence.id);
+      const image = content.images?.find((candidate) => candidate.id === block?.imageId);
+      if (
+        !block
+        || !image
+        || image.imageOrder !== block.imageOrder
+        || image.imageHash !== block.imageHash
+        || evidence.imageId !== block.imageId
+        || evidence.imageOrder !== block.imageOrder
+        || evidence.imageHash !== block.imageHash
+        || !isValidBoundingBox(block.boundingBox)
+        || !isValidBoundingBox(evidence.boundingBox)
+        || JSON.stringify(evidence.boundingBox) !== JSON.stringify(block.boundingBox)
+        || normalizeText(block.reviewedText ?? block.text) !== normalizeText(evidence.quote)
+      ) return false;
+      return evidence.regionIds.every((regionId) => {
+        const region = content.ocrRegions?.find((candidate) => candidate.id === regionId);
+        return !!region && region.imageId === block.imageId && region.imageHash === block.imageHash;
+      });
+    }
     const region = content.ocrRegions?.find((candidate) => candidate.id === evidence.id);
     const image = content.images?.find((candidate) => candidate.id === evidence.imageId);
     if (
@@ -88,6 +110,46 @@ export function isEvidenceVerifiable(content: ExtractedContent, evidence: Eviden
   const sourceSlice = content.rawText.slice(evidence.startOffset, evidence.endOffset);
   return normalizeText(sourceSlice) === normalizeText(evidence.quote) &&
     normalizeText(content.rawText).includes(normalizeText(evidence.quote));
+}
+
+export function evidenceBlocksToEvidence(
+  blocks: EvidenceBlock[],
+  regions: OcrRegion[]
+): EvidenceSpan[] {
+  const regionMap = new Map(regions.map((region) => [region.id, region]));
+  return blocks.map((block) => {
+    const contributing = block.regions.map((item) => regionMap.get(item.regionId)).filter(Boolean) as OcrRegion[];
+    const effectiveText = block.reviewedText ?? block.text;
+    return {
+      id: block.evidenceId,
+      evidenceType: "image",
+      locator: `image-${String(block.imageOrder + 1).padStart(4, "0")}:block-${String(block.order + 1).padStart(4, "0")}`,
+      quote: effectiveText,
+      originalQuote: block.text,
+      ...(block.reviewedText ? { reviewedText: block.reviewedText } : {}),
+      ...(block.reviewedBy ? { reviewedBy: block.reviewedBy } : {}),
+      ...(block.reviewedAt ? { reviewedAt: block.reviewedAt } : {}),
+      startOffset: 0,
+      endOffset: effectiveText.length,
+      imageId: block.imageId,
+      imageOrder: block.imageOrder,
+      imageHash: block.imageHash,
+      boundingBox: block.boundingBox,
+      confidence: null,
+      confidenceSource: "unavailable",
+      humanVerified: contributing.length > 0 && contributing.every((item) => item.humanVerified),
+      ocrProvider: contributing[0]?.ocrProvider ?? "unknown",
+      ocrModel: contributing[0]?.ocrModel ?? "unknown",
+      ocrModelVersion: contributing[0]?.ocrModelVersion ?? "unknown",
+      regionIds: block.regions.map((item) => item.regionId),
+      semanticReliability: block.semanticReliability,
+      reliabilityReason: block.reliabilityReason,
+      assessmentProvider: block.assessmentProvider,
+      assessmentModel: block.assessmentModel,
+      assessmentPromptVersion: block.assessmentPromptVersion,
+      assessedAt: block.assessedAt
+    };
+  });
 }
 
 export function imageRegionsToEvidence(regions: OcrRegion[]): EvidenceSpan[] {
@@ -146,15 +208,6 @@ export function validateReviewedPoints(
   const { grounded, unsupported } = groundGeneratedPoints(points, content, evidence);
   if (unsupported.length > 0 || grounded.length !== points.length || grounded.length === 0) {
     throw new Error("每个确认后的核心知识点都必须绑定至少一个可验证的原文证据。");
-  }
-  const evidenceMap = new Map(evidence.map((item) => [item.id, item]));
-  for (const point of grounded) {
-    for (const evidenceId of point.evidenceIds) {
-      const item = evidenceMap.get(evidenceId);
-      if (item?.evidenceType === "image" && item.humanVerified !== true) {
-        throw new Error("图片 OCR 证据必须先与原图核验，才能确认知识点。");
-      }
-    }
   }
   return grounded;
 }

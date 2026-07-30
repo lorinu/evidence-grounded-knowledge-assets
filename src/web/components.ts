@@ -154,31 +154,52 @@ export function evidenceQuote(
   const elementId = `${evidence.id}${options.instance ?? ""}`;
   if (evidence.evidenceType === "image" && evidence.imageId && evidence.boundingBox) {
     const box = evidence.boundingBox;
+    const isIntegratedBlock = Boolean(evidence.regionIds?.length);
     const confidence = evidence.confidence === null || evidence.confidence === undefined
       ? "服务商未提供置信度"
       : `${Math.round(evidence.confidence * 100)}%（${evidence.confidenceSource}）`;
+    const reliabilityLabels = {
+      high: "高",
+      medium: "中",
+      low: "低",
+      unknown: "未知"
+    } as const;
+    const reliability = evidence.semanticReliability
+      ? reliabilityLabels[evidence.semanticReliability]
+      : "未评估";
+    const reliabilityWarning = ["low", "unknown"].includes(evidence.semanticReliability ?? "")
+      ? " reliability-warning"
+      : "";
     return `
-      <figure class="evidence-quote image-evidence" id="${escapeHtml(elementId)}">
+      <figure class="evidence-quote image-evidence${reliabilityWarning}" id="${escapeHtml(elementId)}">
         <div class="image-evidence-frame">
-          <img src="${escapeHtml(evidence.imageUrl ?? `/api/images/${encodeURIComponent(evidence.imageId)}`)}" alt="第 ${(evidence.imageOrder ?? 0) + 1} 张原图，已标出 OCR 证据区域" loading="lazy" />
+          <img src="${escapeHtml(evidence.imageUrl ?? `/api/images/${encodeURIComponent(evidence.imageId)}`)}" alt="第 ${(evidence.imageOrder ?? 0) + 1} 张来源图片，已标出证据范围" loading="lazy" />
           <span class="ocr-region-box" style="left:${box.x / 10}%;top:${box.y / 10}%;width:${box.width / 10}%;height:${box.height / 10}%"></span>
         </div>
         <figcaption>
-          <div class="quote-meta">${icon("evidence")} <span>图片 ${(evidence.imageOrder ?? 0) + 1}</span><strong>OCR 原文证据</strong></div>
+          <div class="quote-meta">${icon("evidence")} <span>图片 ${(evidence.imageOrder ?? 0) + 1}</span><strong>${isIntegratedBlock ? "整合文字段落" : "OCR Region（只读溯源）"}</strong></div>
           <p>${escapeHtml(evidence.quote)}</p>
-          <dl class="ocr-provenance">
-            <div><dt>置信度</dt><dd>${escapeHtml(confidence)}</dd></div>
-            <div><dt>模型</dt><dd>${escapeHtml(`${evidence.ocrProvider ?? "unknown"} / ${evidence.ocrModelVersion ?? evidence.ocrModel ?? "unknown"}`)}</dd></div>
-            <div><dt>人工核验</dt><dd>${evidence.humanVerified ? "已核验" : "待核验"}</dd></div>
-          </dl>
-          ${options.review ? `
+          ${isIntegratedBlock ? `
+            <dl class="ocr-provenance">
+              <div><dt>语义可靠性</dt><dd>${escapeHtml(reliability)}</dd></div>
+              <div><dt>判断理由</dt><dd>${escapeHtml(evidence.reliabilityReason ?? "暂无评估理由")}</dd></div>
+              <div><dt>评估模型</dt><dd>${escapeHtml(`${evidence.assessmentProvider ?? "unknown"} / ${evidence.assessmentModel ?? "unknown"}`)}</dd></div>
+            </dl>
+            ${evidence.reviewedText && evidence.originalQuote !== evidence.reviewedText ? `
+              <details class="raw-source"><summary>查看机器整合原文</summary><p>${escapeHtml(evidence.originalQuote ?? "")}</p></details>
+            ` : ""}
+          ` : `
+            <dl class="ocr-provenance">
+              <div><dt>OCR 提供方置信度</dt><dd>${escapeHtml(confidence)}</dd></div>
+              <div><dt>OCR 模型</dt><dd>${escapeHtml(`${evidence.ocrProvider ?? "unknown"} / ${evidence.ocrModelVersion ?? evidence.ocrModel ?? "unknown"}`)}</dd></div>
+              <div><dt>历史人工核验</dt><dd>${evidence.humanVerified ? "有记录" : "无记录"}</dd></div>
+            </dl>
+          `}
+          ${options.review && isIntegratedBlock ? `
             <label class="ocr-correction-label">
-              核验或修正 OCR 原文
-              <textarea class="ocr-correction" data-region-id="${escapeHtml(evidence.id)}">${escapeHtml(evidence.quote)}</textarea>
+              审核或修订整合文字段落
+              <textarea class="evidence-block-review" data-evidence-id="${escapeHtml(evidence.id)}" data-current-text="${escapeHtml(evidence.quote)}">${escapeHtml(evidence.quote)}</textarea>
             </label>
-            <button class="button subtle verify-ocr" type="button" data-region-id="${escapeHtml(evidence.id)}" ${evidence.humanVerified ? "disabled" : ""}>
-              ${evidence.humanVerified ? "已与原图核验" : "确认文字与原图一致"}
-            </button>
           ` : ""}
         </figcaption>
       </figure>

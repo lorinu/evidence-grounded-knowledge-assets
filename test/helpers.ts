@@ -2,6 +2,7 @@ import type { AppConfig } from "../src/config.js";
 import type {
   ContentExtractor,
   EmbeddingProvider,
+  KnowledgeGenerator,
   OcrProvider
 } from "../src/domain/ports.js";
 import type { ExtractedContent } from "../src/domain/types.js";
@@ -77,10 +78,12 @@ export function createHarness(options: {
   embeddingProvider?: EmbeddingProvider;
   extractor?: ContentExtractor;
   ocrProvider?: OcrProvider;
+  generator?: KnowledgeGenerator;
 } = {}) {
   const config = testConfig();
-  const repository = new SqliteKnowledgeRepository(openDatabase(":memory:"));
-  const generator = new FakeKnowledgeGenerator(config.llmModel);
+  const database = openDatabase(":memory:");
+  const repository = new SqliteKnowledgeRepository(database);
+  const generator = options.generator ?? new FakeKnowledgeGenerator(config.llmModel);
   const embeddingProvider = options.embeddingProvider ??
     new FakeEmbeddingProvider(config.embeddingModel, config.embeddingDimensions);
   const extractor = options.extractor ?? new StaticExtractor();
@@ -98,6 +101,7 @@ export function createHarness(options: {
   });
   return {
     config,
+    database,
     repository,
     generator,
     ocrProvider,

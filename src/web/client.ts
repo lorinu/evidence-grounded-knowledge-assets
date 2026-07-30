@@ -281,7 +281,7 @@ function reviewView(selected?: Card): string {
   const queue = drafts.map((card, index) => `
     <a class="queue-item ${active?.id === card.id ? "active" : ""}" href="${href(`/review?card=${card.id}`)}" data-link>
       <span>${String(index + 1).padStart(2, "0")}</span>
-      <div><strong>${escapeHtml(card.title)}</strong><small>${card.knowledgePoints.length} 个知识点 · ${card.evidence.length} 段证据</small></div>
+        <div><strong>${escapeHtml(card.title)}</strong><small>1 张知识卡片 · ${card.knowledgePoints[0]?.evidenceIds.length ?? 0} 个证据块</small></div>
       ${icon("arrow")}
     </a>
   `).join("");
@@ -314,11 +314,9 @@ function reviewView(selected?: Card): string {
 function reviewWorkbench(card: Card): string {
   const evidenceMap = new Map(card.evidence.map((item) => [item.id, item]));
   const boundEvidenceIds = new Set(card.knowledgePoints.flatMap((point) => point.evidenceIds));
-  const hasUnverifiedImageEvidence = card.evidence.some((item) =>
-    boundEvidenceIds.has(item.id)
-    && item.evidenceType === "image"
-    && item.humanVerified !== true
-  );
+  const boundEvidence = card.evidence.filter((item) => boundEvidenceIds.has(item.id));
+  const contributingRegionIds = new Set(boundEvidence.flatMap((item) => item.regionIds ?? []));
+  const contributingRegions = card.evidence.filter((item) => contributingRegionIds.has(item.id));
   return `
     <section class="review-workbench" data-card-id="${card.id}">
       <div class="review-toolbar">
@@ -332,8 +330,8 @@ function reviewWorkbench(card: Card): string {
             <input id="review-title" class="title-field" value="${escapeHtml(card.title)}" required />
           </div>
           <div class="review-section-heading">
-            <div><span>CORE KNOWLEDGE</span><h2>核心知识点</h2></div>
-            <small>${card.knowledgePoints.length} 项</small>
+            <div><span>KNOWLEDGE CARD</span><h2>提炼后的完整观点</h2></div>
+            <small>1 张卡片</small>
           </div>
           <div id="point-editors">
             ${card.knowledgePoints.map((point, index) => `
@@ -347,7 +345,7 @@ function reviewWorkbench(card: Card): string {
                     ${icon("evidence")} ${point.evidenceIds.length} 段原文证据
                   </button>
                   <div class="mobile-evidence">
-                    ${point.evidenceIds.map((id) => evidenceMap.get(id)).filter(Boolean).map((item) => evidenceQuote(item!, { review: true, instance: "-mobile" })).join("")}
+                    ${point.evidenceIds.map((id) => evidenceMap.get(id)).filter(Boolean).map((item) => evidenceQuote(item!, { review: Boolean(item!.regionIds), instance: "-mobile" })).join("")}
                   </div>
                 </div>
               </article>
@@ -370,8 +368,14 @@ function reviewWorkbench(card: Card): string {
             <div><span>SOURCE EVIDENCE</span><h2>原文证据</h2></div>
             <span>${card.evidence.length} 段</span>
           </div>
-          <p class="evidence-intro">知识点只能引用这里保存的原文。点击左侧证据标签可定位。</p>
-          ${card.evidence.map((item) => evidenceQuote(item, { review: true })).join("")}
+          <p class="evidence-intro">请确认知识点与整合文字段落是否完整一致。OCR Region 仅保留为只读溯源，不需要逐条点击。</p>
+          ${boundEvidence.map((item) => evidenceQuote(item, { review: Boolean(item.regionIds) })).join("")}
+          ${contributingRegions.length ? `
+            <details class="raw-source">
+              <summary>诊断信息：查看构成段落的 ${contributingRegions.length} 个 OCR Region</summary>
+              ${contributingRegions.map((item) => evidenceQuote(item)).join("")}
+            </details>
+          ` : ""}
           <details class="raw-source">
             <summary>查看完整提取文本</summary>
             <p>${escapeHtml(card.source.rawText)}</p>
@@ -379,8 +383,8 @@ function reviewWorkbench(card: Card): string {
         </aside>
       </div>
       <div class="review-actions">
-        <button class="button subtle danger-text" type="button" id="reject-card">内容识别有误</button>
-        <div><span>${hasUnverifiedImageEvidence ? "请先逐条核验图片 OCR 证据" : "确认后进入正式知识库"}</span><button class="button primary" form="review-form" type="submit" ${hasUnverifiedImageEvidence ? "disabled" : ""}>确认并入库 ${icon("arrow")}</button></div>
+        <button class="button subtle danger-text" type="button" id="reject-card">删除这张知识候选</button>
+        <div><span>一次确认当前知识点及全部整合段落</span><button class="button primary" form="review-form" type="submit">确认并入库 ${icon("arrow")}</button></div>
       </div>
     </section>
   `;
@@ -396,24 +400,6 @@ function bindReview(active?: Card) {
       window.setTimeout(() => target?.classList.remove("highlight"), 1_200);
     });
   });
-  document.querySelectorAll<HTMLButtonElement>(".verify-ocr").forEach((button) => {
-    button.addEventListener("click", async () => {
-      const regionId = button.dataset.regionId ?? "";
-      const correction = document.querySelector<HTMLTextAreaElement>(
-        `.ocr-correction[data-region-id="${CSS.escape(regionId)}"]`
-      )?.value ?? "";
-      button.disabled = true;
-      button.textContent = "正在保存核验…";
-      try {
-        await api.reviewOcrEvidence(active, regionId, correction);
-        cards = await api.listCards();
-        await render();
-      } catch (error) {
-        button.disabled = false;
-        button.textContent = error instanceof Error ? error.message : "核验保存失败";
-      }
-    });
-  });
   const form = document.querySelector<HTMLFormElement>("#review-form");
   const feedback = document.querySelector<HTMLElement>("#review-feedback")!;
   form?.addEventListener("submit", async (event) => {
@@ -426,9 +412,18 @@ function bindReview(active?: Card) {
         statement: element.querySelector<HTMLTextAreaElement>(".point-statement")!.value.trim(),
         evidenceIds: element.querySelector<HTMLInputElement>(".point-evidence")!.value.split(",").filter(Boolean)
       }));
+      const evidenceRevisions = Array.from(
+        form.closest(".review-workbench")!.querySelectorAll<HTMLTextAreaElement>(".evidence-block-review")
+      ).flatMap((element) => {
+        const reviewedText = element.value.trim();
+        return reviewedText && reviewedText !== element.dataset.currentText
+          ? [{ evidenceId: element.dataset.evidenceId ?? "", reviewedText }]
+          : [];
+      });
       const updated = await api.save(active, {
         title: form.querySelector<HTMLInputElement>("#review-title")!.value.trim(),
         knowledgePoints,
+        evidenceRevisions,
         userNotes: form.querySelector<HTMLTextAreaElement>("#review-notes")!.value
           .split("\n").map((item) => item.trim()).filter(Boolean)
       });
@@ -453,8 +448,8 @@ function bindReview(active?: Card) {
     }
   });
   document.querySelector("#reject-card")?.addEventListener("click", async () => {
-    if (!window.confirm("确认将这张草稿标记为识别失败吗？")) return;
-    await api.reject(active);
+    if (!window.confirm("确认删除这张知识候选吗？来源图片、OCR Region 和 Evidence Block 会继续保留。")) return;
+    await api.delete(active);
     cards = await api.listCards();
     navigate(href("/review"));
   });

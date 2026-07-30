@@ -65,34 +65,10 @@ export class KnowledgeApi {
     throw new Error("内容处理超时，请通过任务状态稍后重试。");
   }
 
-  async reviewOcrEvidence(
-    card: Card,
-    regionId: string,
-    correctedText: string
-  ): Promise<Card> {
-    if (this.demoMode) {
-      const index = demoCards.findIndex((item) => item.id === card.id);
-      const updated = {
-        ...card,
-        evidence: card.evidence.map((item) => item.id === regionId
-          ? { ...item, quote: correctedText || item.quote, humanVerified: true }
-          : item)
-      };
-      demoCards[index] = updated;
-      return structuredClone(updated);
-    }
-    return request<Card>(`/api/cards/${card.id}/evidence/${regionId}`, {
-      method: "PATCH",
-      body: JSON.stringify({
-        humanVerified: true,
-        ...(correctedText.trim() ? { correctedText: correctedText.trim() } : {})
-      })
-    });
-  }
-
   async save(card: Card, input: {
     title: string;
     knowledgePoints: Array<{ statement: string; evidenceIds: string[] }>;
+    evidenceRevisions: Array<{ evidenceId: string; reviewedText: string }>;
     userNotes: string[];
   }): Promise<Card> {
     if (this.demoMode) {
@@ -106,6 +82,17 @@ export class KnowledgeApi {
           id: `${card.id}-confirmed-point-${pointIndex + 1}`,
           ...point
         })),
+        evidence: card.evidence.map((item) => {
+          const revision = input.evidenceRevisions.find((candidate) => candidate.evidenceId === item.id);
+          return revision ? {
+            ...item,
+            originalQuote: item.originalQuote ?? item.quote,
+            quote: revision.reviewedText,
+            reviewedText: revision.reviewedText,
+            reviewedBy: "user",
+            reviewedAt: new Date().toISOString()
+          } : item;
+        }),
         userNotes: input.userNotes,
         reviewedAt: new Date().toISOString(),
         revision: card.revision + 1

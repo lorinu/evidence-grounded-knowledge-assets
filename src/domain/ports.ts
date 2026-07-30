@@ -1,7 +1,7 @@
 import type {
   ExtractedContent,
   EvidenceSpan,
-  GeneratedCardDraft,
+  GeneratedKnowledgeCards,
   CardRevisionSummary,
   KnowledgeCard,
   OcrImageInput,
@@ -18,7 +18,7 @@ export interface ContentExtractor {
 export interface KnowledgeGenerator {
   readonly provider: string;
   readonly model: string;
-  generate(content: ExtractedContent, evidence: EvidenceSpan[]): Promise<GeneratedCardDraft>;
+  generate(content: ExtractedContent, evidence: EvidenceSpan[]): Promise<GeneratedKnowledgeCards>;
 }
 
 export interface OcrProvider {

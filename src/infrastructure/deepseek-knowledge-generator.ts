@@ -2,13 +2,14 @@ import { z } from "zod";
 import type { AppConfig } from "../config.js";
 import type { KnowledgeGenerator } from "../domain/ports.js";
 import {
+  KNOWLEDGE_CARD_PROMPT_VERSION,
   buildGroundedCardPrompt,
-  generatedCardDraftSchema
+  generatedKnowledgeCardsSchema
 } from "../domain/knowledge-card-generation.js";
 import type {
   EvidenceSpan,
   ExtractedContent,
-  GeneratedCardDraft
+  GeneratedKnowledgeCards
 } from "../domain/types.js";
 
 const responseSchema = z.object({
@@ -16,26 +17,6 @@ const responseSchema = z.object({
     message: z.object({ content: z.string() })
   })).min(1)
 }).passthrough();
-
-function normalizeObservedResponseAliases(value: unknown): unknown {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return value;
-  const root = value as Record<string, unknown>;
-  const candidate = root.knowledgeCard && typeof root.knowledgeCard === "object"
-    && !Array.isArray(root.knowledgeCard)
-    ? root.knowledgeCard as Record<string, unknown>
-    : root;
-  if (!Array.isArray(candidate.knowledgePoints)) return candidate;
-  return {
-    ...candidate,
-    knowledgePoints: candidate.knowledgePoints.map((item) => {
-      if (!item || typeof item !== "object" || Array.isArray(item)) return item;
-      const point = item as Record<string, unknown>;
-      if (typeof point.statement === "string" || typeof point.point !== "string") return item;
-      const { point: statement, ...rest } = point;
-      return { ...rest, statement };
-    })
-  };
-}
 
 function completionEndpoint(rawBaseUrl: string): URL {
   const base = new URL(rawBaseUrl);
@@ -71,7 +52,7 @@ export class DeepSeekKnowledgeGenerator implements KnowledgeGenerator {
   async generate(
     content: ExtractedContent,
     evidence: EvidenceSpan[]
-  ): Promise<GeneratedCardDraft> {
+  ): Promise<GeneratedKnowledgeCards> {
     const response = await this.fetchImpl(this.endpoint, {
       method: "POST",
       headers: {
@@ -102,8 +83,52 @@ export class DeepSeekKnowledgeGenerator implements KnowledgeGenerator {
     const parsedResponse = responseSchema.parse(payload);
     const raw = parsedResponse.choices[0]?.message.content;
     if (!raw) throw new Error("DeepSeek response omitted structured content.");
-    return generatedCardDraftSchema.parse(
-      normalizeObservedResponseAliases(JSON.parse(raw))
+    const parsed = generatedKnowledgeCardsSchema.parse(JSON.parse(raw));
+    const supplied = new Set(evidence.map((item) => item.id));
+    const blockIds = new Set(
+      evidence.filter((item) => item.evidenceType === "image" && item.regionIds?.length).map((item) => item.id)
     );
+    const assessedAt = new Date().toISOString();
+    const assessmentIds = new Set<string>();
+    const evidenceAssessments = parsed.evidence_assessments.map((assessment) => {
+      if (!blockIds.has(assessment.evidence_id)) {
+        throw new Error("DeepSeek response assessed an unknown evidence_id.");
+      }
+      if (assessmentIds.has(assessment.evidence_id)) {
+        throw new Error("DeepSeek response contained duplicate evidence assessments.");
+      }
+      assessmentIds.add(assessment.evidence_id);
+      return {
+        evidenceId: assessment.evidence_id,
+        semanticReliability: assessment.semantic_reliability,
+        reliabilityReason: assessment.reliability_reason,
+        assessmentProvider: this.provider,
+        assessmentModel: this.model,
+        assessmentPromptVersion: KNOWLEDGE_CARD_PROMPT_VERSION,
+        assessedAt
+      };
+    });
+    if (assessmentIds.size !== blockIds.size || [...blockIds].some((id) => !assessmentIds.has(id))) {
+      throw new Error("DeepSeek response omitted an Evidence Block assessment.");
+    }
+    const seen = new Set<string>();
+    const knowledgeCards = parsed.knowledge_cards.map((card) => {
+      const evidenceIds = [...new Set(card.evidence_ids)];
+      if (evidenceIds.some((id) => !supplied.has(id))) {
+        throw new Error("DeepSeek response cited an unknown evidence_id.");
+      }
+      const key = `${card.viewpoint.normalize("NFKC").trim().toLowerCase()}|${[...evidenceIds].sort().join(",")}`;
+      if (seen.has(key)) throw new Error("DeepSeek response contained duplicate knowledge cards.");
+      seen.add(key);
+      return {
+        title: card.title,
+        viewpoint: card.viewpoint,
+        evidenceIds,
+        category: card.category,
+        tags: card.tags,
+        applicableScenarios: card.applicable_scenarios
+      };
+    });
+    return { evidenceAssessments, knowledgeCards };
   }
 }
