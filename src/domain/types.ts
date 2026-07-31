@@ -1,5 +1,13 @@
 export type AssetStatus = "draft" | "confirmed" | "failed" | "deleted";
 export type IndexStatus = "not_indexed" | "pending" | "indexed" | "failed";
+export type GeneratedCardType = "framework" | "step" | "guide" | "collection" | "question" | "qa";
+export type CardType = GeneratedCardType | "legacy";
+export type SourceStructure = "framework" | "guide" | "question_collection" | "qa_collection";
+export type AnswerStatus = "not_provided" | "source_provided";
+export type RetrievalIntent = "task_solving" | "practice" | "general";
+export type ReviewTaskStatus = "pending" | "in_progress" | "completed";
+export type CardReviewDecision = "pending" | "confirmed" | "edited_and_confirmed" | "rejected";
+export type ReviewDecisionMethod = "individual" | "batch";
 export type WorkflowStatus = "queued" | "processing" | "awaiting_review" | "failed" | "completed";
 export type WorkflowStage =
   | "queued"
@@ -217,15 +225,27 @@ export interface GroundedKnowledgePoint {
 }
 
 export interface GeneratedKnowledgeCandidate {
+  temporaryId?: string;
+  cardType?: GeneratedCardType;
+  parentTemporaryId?: string;
+  siblingOrder?: number;
   title: string;
   viewpoint: string;
   evidenceIds: string[];
+  structuredSections?: Array<{ heading: string; content: string; evidenceIds: string[] }>;
+  question?: string;
+  answer?: string;
+  answerStatus?: AnswerStatus;
+  questionEvidenceIds?: string[];
+  answerEvidenceIds?: string[];
   category: string;
   tags: string[];
   applicableScenarios: string[];
 }
 
 export interface GeneratedKnowledgeCards {
+  sourceStructure?: SourceStructure;
+  classificationEvidenceIds?: string[];
   evidenceAssessments: EvidenceAssessment[];
   knowledgeCards: GeneratedKnowledgeCandidate[];
 }
@@ -244,10 +264,19 @@ export interface KnowledgeCard {
   sourceId: string;
   status: AssetStatus;
   indexStatus: IndexStatus;
+  cardType: CardType;
+  parentCardId?: string;
+  siblingOrder?: number;
   title: string;
   oneSentenceSummary: string;
   category: string;
   tags: string[];
+  structuredSections: Array<{ heading: string; content: string; evidenceIds: string[] }>;
+  question?: string;
+  answer?: string;
+  answerStatus?: AnswerStatus;
+  questionEvidenceIds: string[];
+  answerEvidenceIds: string[];
   knowledgePoints: GroundedKnowledgePoint[];
   aiSuggestions: string[];
   userNotes: string[];
@@ -280,6 +309,13 @@ export interface ConfirmCardInput {
 export interface SearchResult {
   cardId: string;
   title: string;
+  cardType: CardType;
+  answerStatus?: AnswerStatus;
+  parentCardId?: string;
+  parentTitle?: string;
+  orderedChildren?: Array<{ cardId: string; title: string; cardType: CardType; siblingOrder: number }>;
+  detectedIntent: RetrievalIntent;
+  appliedIntent: RetrievalIntent;
   oneSentenceSummary: string;
   score: number;
   matchReason: string;
@@ -299,6 +335,7 @@ export interface WorkflowRun {
   totalImages: number;
   cardId?: string;
   cardIds?: string[];
+  reviewTaskId?: string;
   failureCode?: string;
   failureMessage?: string;
   startedAt: string;
@@ -309,5 +346,37 @@ export interface CardRevisionSummary {
   revision: number;
   title: string;
   createdBy: "ai" | "user";
+  createdAt: string;
+}
+
+export interface ReviewTaskCard {
+  cardId: string;
+  decision: CardReviewDecision;
+  eligible: boolean;
+  exclusionReasons: string[];
+  cardRevision: number;
+}
+
+export interface ReviewTask {
+  id: string;
+  sourceId: string;
+  generationSetId: string;
+  status: ReviewTaskStatus;
+  version: number;
+  cards: ReviewTaskCard[];
+  createdAt: string;
+  completedAt?: string;
+}
+
+export interface CardReviewEvent {
+  id: string;
+  reviewTaskId: string;
+  cardId: string;
+  reviewer: string;
+  decision: Exclude<CardReviewDecision, "pending">;
+  method: ReviewDecisionMethod;
+  batchActionId?: string;
+  priorRevision: number;
+  newRevision: number;
   createdAt: string;
 }

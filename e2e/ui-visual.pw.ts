@@ -71,6 +71,10 @@ for (const viewport of viewports) {
         expect(materialViolations, JSON.stringify(materialViolations, null, 2)).toEqual([]);
 
         if (route.name === "review") {
+          await expect(page.locator(".review-set-summary")).toBeVisible();
+          await expect(page.getByText("每张卡片仍独立确认和留痕")).toBeVisible();
+          await expect(page.getByRole("button", { name: "确认所选合格卡片" })).toBeVisible();
+          await expect(page.getByRole("button", { name: "仅看需关注" })).toBeVisible();
           await expect(page.locator(".image-evidence:visible").first()).toBeVisible();
           await expect(page.getByText("整合文字段落").filter({ visible: true }).first()).toBeVisible();
           await expect(page.getByText("语义可靠性").filter({ visible: true }).first()).toBeVisible();
@@ -79,6 +83,13 @@ for (const viewport of viewports) {
           await expect(page.locator(".verify-ocr")).toHaveCount(0);
           await expect(page.getByText("请先逐条核验图片 OCR 证据")).toHaveCount(0);
           await expect(page.getByRole("button", { name: /确认并入库/u })).toBeEnabled();
+        }
+        if (route.name === "search") {
+          await expect(page.getByLabel("检索目的")).toBeVisible();
+          await expect(page.locator(".result-type-row").first()).toBeVisible();
+        }
+        if (route.name === "card-detail") {
+          await expect(page.locator(".asset-kicker .type-badge")).toBeVisible();
         }
 
         await saveReviewScreenshot(page, viewport.name, `${route.name}-populated`);
@@ -179,4 +190,15 @@ test("mobile keyboard order exposes skip navigation and primary controls", async
   await expect(page.locator("#source-url")).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.locator("#collect-form button[type='submit']")).toBeFocused();
+});
+
+test("eligible grouped-review batch action resumes at the next task", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto("/review?card=demo-card-06&demo=populated");
+  await waitForApp(page);
+  await expect(page.locator(".batch-card:checked")).toHaveCount(1);
+  await page.getByRole("button", { name: "确认所选合格卡片" }).click();
+  await expect(page).toHaveURL(/\/review/u);
+  await expect(page.locator(".review-set-summary")).toBeVisible();
+  await expect(page.getByText("组审核任务")).toBeVisible();
 });

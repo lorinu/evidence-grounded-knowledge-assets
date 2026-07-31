@@ -18,6 +18,8 @@
     "test:watch": "vitest",
     "test:ui": "playwright test",
     "evaluate": "tsx src/evaluation/run.ts",
+    "evaluate:decomposition": "tsx src/evaluation/decomposition-run.ts",
+    "evaluate:retrieval": "tsx src/evaluation/retrieval-golden-run.ts",
     "evaluate:ocr": "tsx src/evaluation/ocr-run.ts",
     "reindex": "tsx src/cli/reindex.ts"
   },

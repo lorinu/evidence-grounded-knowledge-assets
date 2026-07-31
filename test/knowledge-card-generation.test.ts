@@ -24,7 +24,8 @@ describe("versioned knowledge aggregation contract", () => {
     expect(prompt).toContain("example must stay with the conclusion");
     expect(prompt).toContain("Semantic reliability");
     expect(prompt).toContain("SOURCE_BODY_TEXT");
-    expect(prompt).toContain("eb-1");
+    expect(prompt).toContain("E0001");
+    expect(prompt).not.toContain('"evidenceId":"eb-1"');
   });
 
   it("rejects cards without evidence IDs", () => {

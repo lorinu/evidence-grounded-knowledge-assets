@@ -1,0 +1,71 @@
+{
+  "version": "decomposition-golden-v1",
+  "labelAuthority": "human-authored synthetic product contract",
+  "scope": "Four deterministic fixtures validate structure contracts only; they do not estimate live-provider or population accuracy.",
+  "fixtures": [
+    {
+      "id": "agent-evaluation-framework",
+      "title": "如何做 Agent 评测",
+      "blocks": [
+        "[FRAMEWORK] Agent 评测需要从定位走到持续回归。",
+        "STEP: 找准定位：明确 Agent 的任务、用户和失败成本。",
+        "STEP: 制定标准：把成功、失败和人工判断写成可执行标准。",
+        "STEP: 构建评测集：覆盖正常样例、边界样例和真实 Bad Case。",
+        "STEP: 执行与归因：记录模型、Prompt、工具调用和失败原因。",
+        "STEP: 鲁棒性验证：测试表达变化、噪声和工具异常。",
+        "STEP: 建立回归集：把已归因问题保留为后续版本的固定检查。"
+      ],
+      "expected": [
+        { "temporaryId": "framework", "cardType": "framework", "parentTemporaryId": null, "siblingOrder": null, "answerStatus": null },
+        { "temporaryId": "step-1", "cardType": "step", "parentTemporaryId": "framework", "siblingOrder": 0, "answerStatus": null },
+        { "temporaryId": "step-2", "cardType": "step", "parentTemporaryId": "framework", "siblingOrder": 1, "answerStatus": null },
+        { "temporaryId": "step-3", "cardType": "step", "parentTemporaryId": "framework", "siblingOrder": 2, "answerStatus": null },
+        { "temporaryId": "step-4", "cardType": "step", "parentTemporaryId": "framework", "siblingOrder": 3, "answerStatus": null },
+        { "temporaryId": "step-5", "cardType": "step", "parentTemporaryId": "framework", "siblingOrder": 4, "answerStatus": null },
+        { "temporaryId": "step-6", "cardType": "step", "parentTemporaryId": "framework", "siblingOrder": 5, "answerStatus": null }
+      ]
+    },
+    {
+      "id": "role-interview-questions",
+      "title": "AI 产品经理常见面试题",
+      "blocks": [
+        "[QUESTIONS] 以下问题用于 AI 产品经理岗位面试练习。",
+        "Q: 如何定义一个 AI 功能的成功指标？",
+        "Q: 如何处理模型效果与响应时延的取舍？",
+        "Q: 你会如何复盘一个线上 Bad Case？"
+      ],
+      "expected": [
+        { "temporaryId": "collection", "cardType": "collection", "parentTemporaryId": null, "siblingOrder": null, "answerStatus": null },
+        { "temporaryId": "question-1", "cardType": "question", "parentTemporaryId": "collection", "siblingOrder": 0, "answerStatus": "not_provided" },
+        { "temporaryId": "question-2", "cardType": "question", "parentTemporaryId": "collection", "siblingOrder": 1, "answerStatus": "not_provided" },
+        { "temporaryId": "question-3", "cardType": "question", "parentTemporaryId": "collection", "siblingOrder": 2, "answerStatus": "not_provided" }
+      ]
+    },
+    {
+      "id": "interview-qa",
+      "title": "AI 产品经理面试问答",
+      "blocks": [
+        "[QA] 以下每个问题都附有原帖作者给出的答案。",
+        "Q: 如何确定是否需要人工审核？\nA: 根据错误成本和可逆性决定审核位置与粒度。",
+        "Q: 为什么要保留 Bad Case？\nA: Bad Case 是归因、修复和回归验证之间的证据链。"
+      ],
+      "expected": [
+        { "temporaryId": "collection", "cardType": "collection", "parentTemporaryId": null, "siblingOrder": null, "answerStatus": null },
+        { "temporaryId": "qa-1", "cardType": "qa", "parentTemporaryId": "collection", "siblingOrder": 0, "answerStatus": "source_provided" },
+        { "temporaryId": "qa-2", "cardType": "qa", "parentTemporaryId": "collection", "siblingOrder": 1, "answerStatus": "source_provided" }
+      ]
+    },
+    {
+      "id": "resume-guide",
+      "title": "如何写一份好的简历",
+      "blocks": [
+        "[GUIDE] 写简历时先确定目标岗位，再筛选能证明匹配度的经历。",
+        "每段经历应说明任务、行动和可验证结果，并删除与目标无关的堆砌。",
+        "统一措辞和版式，让招聘者能快速找到职责、贡献与结果。"
+      ],
+      "expected": [
+        { "temporaryId": "card-1", "cardType": "guide", "parentTemporaryId": null, "siblingOrder": null, "answerStatus": null }
+      ]
+    }
+  ]
+}

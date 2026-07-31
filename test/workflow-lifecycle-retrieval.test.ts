@@ -5,6 +5,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { EmbeddingProvider, KnowledgeGenerator } from "../src/domain/ports.js";
 import type { ExtractedContent } from "../src/domain/types.js";
+import { KnowledgeGenerationError } from "../src/infrastructure/deepseek-knowledge-generator.js";
 import { createHarness, StaticExtractor } from "./helpers.js";
 
 async function createDraft() {
@@ -16,6 +17,34 @@ async function createDraft() {
 }
 
 describe("ingestion, lifecycle and retrieval", () => {
+  it("preserves a classified knowledge-generation failure for the API and audit record", async () => {
+    const generator: KnowledgeGenerator = {
+      provider: "deepseek",
+      model: "fixture",
+      async generate() {
+        throw new KnowledgeGenerationError(
+          "knowledge_generation_evidence_invalid",
+          "DeepSeek card card-1 referenced unknown evidence alias E9999."
+        );
+      }
+    };
+    const harness = createHarness({ generator });
+    try {
+      const run = await harness.service.ingest("https://www.xiaohongshu.com/explore/test-note");
+      expect(run).toMatchObject({
+        status: "failed",
+        stage: "failed",
+        failureCode: "knowledge_generation_evidence_invalid",
+        failureMessage: "DeepSeek card card-1 referenced unknown evidence alias E9999."
+      });
+      expect(harness.repository.getRun(run.id)).toMatchObject({
+        failureCode: "knowledge_generation_evidence_invalid"
+      });
+    } finally {
+      harness.repository.close();
+    }
+  });
+
   it("persists one independent draft per generated viewpoint with shared evidence", async () => {
     const generator: KnowledgeGenerator = {
       provider: "fake", model: "multi-card-v1",
@@ -172,7 +201,7 @@ describe("ingestion, lifecycle and retrieval", () => {
     });
     expect(confirmed.title).toBe("Human-confirmed evaluation notes");
     expect(confirmed.userNotes).toEqual(["Use this in an evaluation project."]);
-    expect(confirmed.generation.promptVersion).toBe("integrated-evidence-review-v2");
+    expect(confirmed.generation.promptVersion).toBe("task-oriented-cards-v2");
     expect(repository.getMetrics().find((metric) => metric.name === "draft_edited")?.value).toBe(1);
     expect(repository.getMetrics().find((metric) => metric.name === "collection_completion_ms")?.value)
       .toBeGreaterThanOrEqual(0);

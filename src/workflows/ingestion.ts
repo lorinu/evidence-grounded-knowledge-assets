@@ -33,6 +33,8 @@ import {
   type OrderedKnowledgeInputSegment
 } from "../domain/mixed-evidence.js";
 import { constructEvidenceBlocks } from "../domain/evidence-blocks.js";
+import { validateGeneratedKnowledgeSet } from "../domain/knowledge-structure.js";
+import { KnowledgeGenerationError } from "../infrastructure/deepseek-knowledge-generator.js";
 import { ExtractionError } from "../infrastructure/xiaohongshu-extractor.js";
 import { OcrProviderError } from "../infrastructure/qwen-ocr-provider.js";
 import { SafeFetchError } from "../infrastructure/safe-fetch.js";
@@ -222,10 +224,10 @@ export function createIngestionWorkflow(dependencies: {
       setProgress(state.runId, "knowledge_generation");
       const started = performance.now();
       try {
-        const generated = await generator.generate(
+        const generated = validateGeneratedKnowledgeSet(await generator.generate(
           state.generationContent!,
           state.generationEvidence
-        );
+        ), state.generationEvidence);
         const suppliedEvidenceIds = new Set(
           state.generationEvidence.map((item: EvidenceSpan) => item.id)
         );
@@ -264,12 +266,17 @@ export function createIngestionWorkflow(dependencies: {
           generated,
           generationLatencyMs: Math.round(performance.now() - started)
         };
-      } catch {
+      } catch (error) {
+        const failure = error instanceof KnowledgeGenerationError
+          ? { code: error.code, message: error.message }
+          : {
+              code: "knowledge_generation_structure_invalid",
+              message: error instanceof Error
+                ? `Knowledge structure validation failed: ${error.message.slice(0, 700)}`
+                : "Knowledge structure validation failed."
+            };
         return {
-          failure: {
-            code: "knowledge_generation_invalid",
-            message: "Knowledge generation did not return valid grounded knowledge_cards JSON."
-          }
+          failure
         };
       }
     }, {
@@ -288,6 +295,9 @@ export function createIngestionWorkflow(dependencies: {
       }
       const createdAt = new Date().toISOString();
       const sourceId = randomUUID();
+      const durableIds = new Map(
+        candidates.map((candidate) => [candidate.temporaryId!, randomUUID()])
+      );
       const assessmentMap = new Map(
         state.generated!.evidenceAssessments.map((assessment) => [assessment.evidenceId, assessment])
       );
@@ -330,9 +340,20 @@ export function createIngestionWorkflow(dependencies: {
         );
         if (grounded.length === 0) return [];
         return [{
-          id: randomUUID(), sourceId, status: "draft", indexStatus: "not_indexed",
-          title: candidate.title, oneSentenceSummary: candidate.viewpoint,
-          category: candidate.category, tags: candidate.tags, knowledgePoints: grounded,
+           id: durableIds.get(candidate.temporaryId!)!, sourceId, status: "draft", indexStatus: "not_indexed",
+           cardType: candidate.cardType ?? "guide",
+           ...(candidate.parentTemporaryId
+             ? { parentCardId: durableIds.get(candidate.parentTemporaryId)! }
+             : {}),
+           ...(candidate.siblingOrder !== undefined ? { siblingOrder: candidate.siblingOrder } : {}),
+           title: candidate.title, oneSentenceSummary: candidate.viewpoint,
+           category: candidate.category, tags: candidate.tags, knowledgePoints: grounded,
+           structuredSections: candidate.structuredSections ?? [],
+           ...(candidate.question ? { question: candidate.question } : {}),
+           ...(candidate.answer ? { answer: candidate.answer } : {}),
+           ...(candidate.answerStatus ? { answerStatus: candidate.answerStatus } : {}),
+           questionEvidenceIds: candidate.questionEvidenceIds ?? [],
+           answerEvidenceIds: candidate.answerEvidenceIds ?? [],
           aiSuggestions: [...candidate.applicableScenarios, ...unsupported], userNotes: [],
           evidence, source,
           generation: {
@@ -349,7 +370,26 @@ export function createIngestionWorkflow(dependencies: {
     })
     .addNode("persist_draft", (state) => {
       setProgress(state.runId, "draft_persistence");
-      for (const card of state.cards) repository.saveDraft(card);
+      const reviewTaskId = randomUUID();
+      repository.saveDraftSet(state.cards, {
+        id: reviewTaskId,
+        sourceId: state.cards[0]!.sourceId,
+        generationSetId: state.runId,
+        status: "pending",
+        version: 1,
+        cards: state.cards.map((card) => ({
+          cardId: card.id,
+          decision: "pending",
+          eligible: !card.evidence.some((item) =>
+            item.semanticReliability === "low" || item.semanticReliability === "unknown"
+          ),
+          exclusionReasons: card.evidence
+            .filter((item) => item.semanticReliability === "low" || item.semanticReliability === "unknown")
+            .map((item) => `evidence_reliability:${item.id}`),
+          cardRevision: card.revision
+        })),
+        createdAt: new Date().toISOString()
+      });
       const current = repository.getRun(state.runId)!;
       repository.updateRun({
         ...current,
@@ -357,6 +397,7 @@ export function createIngestionWorkflow(dependencies: {
         stage: "awaiting_review",
         cardId: state.cards[0]!.id,
         cardIds: state.cards.map((card) => card.id),
+        reviewTaskId,
         completedAt: new Date().toISOString()
       });
       return {};

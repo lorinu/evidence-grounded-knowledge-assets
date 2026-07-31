@@ -5,6 +5,7 @@ import type {
   EvidenceSpan,
   EvidenceBlock,
   CardRevisionSummary,
+  CardReviewEvent,
   ExtractedContent,
   GenerationMetadata,
   GroundedKnowledgePoint,
@@ -12,8 +13,10 @@ import type {
   OcrCallMetadata,
   OcrRegion,
   SourceImage,
-  WorkflowRun
+  WorkflowRun,
+  ReviewTask
 } from "../domain/types.js";
+import { validatePersistedCardSet } from "../domain/knowledge-structure.js";
 import type { KnowledgeRepository } from "../domain/ports.js";
 
 type Row = Record<string, unknown>;
@@ -80,7 +83,8 @@ export class SqliteKnowledgeRepository implements KnowledgeRepository {
       INSERT INTO workflow_runs(
         id, source_url, status, stage, processed_images, total_images,
         card_id, card_ids_json, failure_code, failure_message, started_at, completed_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        , review_task_id
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       run.id,
       run.sourceUrl,
@@ -93,7 +97,8 @@ export class SqliteKnowledgeRepository implements KnowledgeRepository {
       run.failureCode ?? null,
       run.failureMessage ?? null,
       run.startedAt,
-      run.completedAt ?? null
+      run.completedAt ?? null,
+      run.reviewTaskId ?? null
     );
   }
 
@@ -102,6 +107,7 @@ export class SqliteKnowledgeRepository implements KnowledgeRepository {
       UPDATE workflow_runs
       SET status = ?, stage = ?, processed_images = ?, total_images = ?,
           card_id = ?, card_ids_json = ?, failure_code = ?, failure_message = ?, completed_at = ?
+          , review_task_id = ?
       WHERE id = ?
     `).run(
       run.status,
@@ -113,6 +119,7 @@ export class SqliteKnowledgeRepository implements KnowledgeRepository {
       run.failureCode ?? null,
       run.failureMessage ?? null,
       run.completedAt ?? null,
+      run.reviewTaskId ?? null,
       run.id
     );
   }
@@ -129,6 +136,7 @@ export class SqliteKnowledgeRepository implements KnowledgeRepository {
       totalImages: Number(found.total_images),
       ...(found.card_id ? { cardId: String(found.card_id) } : {}),
       cardIds: JSON.parse(String(found.card_ids_json ?? "[]")) as string[],
+      ...(found.review_task_id ? { reviewTaskId: String(found.review_task_id) } : {}),
       ...(found.failure_code ? { failureCode: String(found.failure_code) } : {}),
       ...(found.failure_message ? { failureMessage: String(found.failure_message) } : {}),
       startedAt: String(found.started_at),
@@ -137,9 +145,15 @@ export class SqliteKnowledgeRepository implements KnowledgeRepository {
   }
 
   getRunForCard(cardId: string): WorkflowRun | undefined {
-    const found = row(this.database.prepare(
-      "SELECT id FROM workflow_runs WHERE card_id = ? ORDER BY started_at DESC LIMIT 1"
-    ).get(cardId));
+    const found = row(this.database.prepare(`
+      SELECT wr.id FROM workflow_runs wr
+      WHERE wr.card_id = ?
+         OR EXISTS (
+           SELECT 1 FROM json_each(COALESCE(wr.card_ids_json, '[]'))
+           WHERE json_each.value = ?
+         )
+      ORDER BY wr.started_at DESC LIMIT 1
+    `).get(cardId, cardId));
     return found ? this.getRun(String(found.id)) : undefined;
   }
 
@@ -188,7 +202,38 @@ export class SqliteKnowledgeRepository implements KnowledgeRepository {
   }
 
   saveDraft(card: KnowledgeCard): void {
+    this.transaction(() => this.insertDraft(card));
+  }
+
+  saveDraftSet(cards: KnowledgeCard[], reviewTask: ReviewTask): void {
+    validatePersistedCardSet(cards);
+    if (
+      reviewTask.cards.length !== cards.length
+      || reviewTask.sourceId !== cards[0]?.sourceId
+      || reviewTask.cards.some((member) => !cards.some((card) => card.id === member.cardId))
+    ) throw new Error("Review task membership must exactly match the related card set.");
     this.transaction(() => {
+      for (const card of [...cards].sort((left, right) => Number(!!left.parentCardId) - Number(!!right.parentCardId))) {
+        this.insertDraft(card);
+      }
+      this.database.prepare(`
+        INSERT INTO review_tasks(id, source_id, generation_set_id, status, version, created_at, completed_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        reviewTask.id, reviewTask.sourceId, reviewTask.generationSetId, reviewTask.status,
+        reviewTask.version, reviewTask.createdAt, reviewTask.completedAt ?? null
+      );
+      const member = this.database.prepare(`
+        INSERT INTO review_task_cards(review_task_id, card_id, decision, card_revision)
+        VALUES (?, ?, ?, ?)
+      `);
+      for (const item of reviewTask.cards) {
+        member.run(reviewTask.id, item.cardId, item.decision, item.cardRevision);
+      }
+    });
+  }
+
+  private insertDraft(card: KnowledgeCard): void {
       const sourceExists = !!this.database.prepare(
         "SELECT 1 FROM source_documents WHERE id = ?"
       ).get(card.sourceId);
@@ -215,8 +260,9 @@ export class SqliteKnowledgeRepository implements KnowledgeRepository {
       }
       this.database.prepare(`
         INSERT INTO knowledge_cards(
-          id, source_id, status, index_status, created_at, reviewed_at, deleted_at, current_revision
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+          id, source_id, status, index_status, created_at, reviewed_at, deleted_at, current_revision,
+          card_type, parent_card_id, sibling_order
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         card.id,
         card.sourceId,
@@ -225,28 +271,142 @@ export class SqliteKnowledgeRepository implements KnowledgeRepository {
         card.createdAt,
         card.reviewedAt ?? null,
         card.deletedAt ?? null,
-        card.revision
+        card.revision,
+        card.cardType,
+        card.parentCardId ?? null,
+        card.siblingOrder ?? null
       );
       this.insertVersion(card, "ai");
+  }
+
+  getReviewTask(id: string): ReviewTask | undefined {
+    const task = row(this.database.prepare("SELECT * FROM review_tasks WHERE id = ?").get(id));
+    return task ? this.hydrateReviewTask(task) : undefined;
+  }
+
+  getReviewTaskForCard(cardId: string): ReviewTask | undefined {
+    const task = row(this.database.prepare(`
+      SELECT rt.* FROM review_tasks rt
+      JOIN review_task_cards rtc ON rtc.review_task_id = rt.id
+      WHERE rtc.card_id = ?
+    `).get(cardId));
+    return task ? this.hydrateReviewTask(task) : undefined;
+  }
+
+  listReviewTasks(): ReviewTask[] {
+    return rows(this.database.prepare(
+      "SELECT * FROM review_tasks ORDER BY created_at DESC"
+    ).all()).map((task) => this.hydrateReviewTask(task));
+  }
+
+  recordReviewDecision(event: CardReviewEvent): void {
+    this.transaction(() => {
+      this.insertReviewEvent(event);
+      this.refreshReviewTask(event.reviewTaskId);
     });
   }
 
-  confirmCard(card: KnowledgeCard): void {
+  private insertReviewEvent(event: CardReviewEvent): void {
+    this.database.prepare(`
+      INSERT INTO card_review_events(
+        id, review_task_id, card_id, reviewer, decision, method, batch_action_id,
+        prior_revision, new_revision, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      event.id, event.reviewTaskId, event.cardId, event.reviewer, event.decision,
+      event.method, event.batchActionId ?? null, event.priorRevision, event.newRevision, event.createdAt
+    );
+    this.database.prepare(`
+      UPDATE review_task_cards SET decision = ?, card_revision = ?
+      WHERE review_task_id = ? AND card_id = ?
+    `).run(event.decision, event.newRevision, event.reviewTaskId, event.cardId);
+  }
+
+  confirmCard(card: KnowledgeCard, event?: CardReviewEvent): void {
     this.transaction(() => {
-      this.updateEvidenceBlocks(card.source.evidenceBlocks ?? []);
-      this.insertVersion(card, "user");
+      this.applyConfirmation(card);
+      if (event) {
+        this.insertReviewEvent(event);
+        this.refreshReviewTask(event.reviewTaskId);
+      }
+    });
+  }
+
+  confirmCardsBatch(
+    cards: KnowledgeCard[],
+    events: CardReviewEvent[],
+    reviewTaskId: string,
+    expectedTaskVersion: number
+  ): void {
+    this.transaction(() => {
+      const task = row(this.database.prepare(
+        "SELECT version FROM review_tasks WHERE id = ?"
+      ).get(reviewTaskId));
+      if (!task || Number(task.version) !== expectedTaskVersion) throw new Error("stale_review_task");
+      if (cards.length === 0 || cards.length !== events.length) throw new Error("invalid_batch");
+      for (const card of cards) {
+        const current = this.getCard(card.id);
+        const member = row(this.database.prepare(`
+          SELECT decision, card_revision FROM review_task_cards
+          WHERE review_task_id = ? AND card_id = ?
+        `).get(reviewTaskId, card.id));
+        if (
+          !current || current.status !== "draft" || current.revision !== card.revision - 1
+          || !member || member.decision !== "pending"
+          || Number(member.card_revision) !== current.revision
+        ) throw new Error("stale_review_card");
+        if (this.reviewExclusionReasons(current).length > 0) {
+          throw new Error("card_requires_attention");
+        }
+      }
+      for (const card of cards) this.applyConfirmation(card);
+      for (const event of events) this.insertReviewEvent(event);
+      this.refreshReviewTask(reviewTaskId);
+    });
+  }
+
+  private applyConfirmation(card: KnowledgeCard): void {
+    this.updateEvidenceBlocks(card.source.evidenceBlocks ?? []);
+    this.insertVersion(card, "user");
+    this.database.prepare(`
+      UPDATE knowledge_cards
+      SET status = 'confirmed', index_status = 'pending', reviewed_at = ?,
+          current_revision = ?, deleted_at = NULL
+      WHERE id = ?
+    `).run(card.reviewedAt ?? now(), card.revision, card.id);
+    this.database.prepare(`
+      INSERT INTO indexing_outbox(card_id, status, attempt_count, last_error, updated_at)
+      VALUES (?, 'pending', 0, NULL, ?)
+      ON CONFLICT(card_id) DO UPDATE SET
+        status = 'pending', last_error = NULL, updated_at = excluded.updated_at
+    `).run(card.id, now());
+  }
+
+  listCardReviewEvents(cardId: string): CardReviewEvent[] {
+    return rows(this.database.prepare(`
+      SELECT * FROM card_review_events WHERE card_id = ? ORDER BY created_at, id
+    `).all(cardId)).map((event) => ({
+      id: String(event.id),
+      reviewTaskId: String(event.review_task_id),
+      cardId: String(event.card_id),
+      reviewer: String(event.reviewer),
+      decision: event.decision as CardReviewEvent["decision"],
+      method: event.method as CardReviewEvent["method"],
+      ...(event.batch_action_id ? { batchActionId: String(event.batch_action_id) } : {}),
+      priorRevision: Number(event.prior_revision),
+      newRevision: Number(event.new_revision),
+      createdAt: String(event.created_at)
+    }));
+  }
+
+  rejectCard(cardId: string, event: CardReviewEvent): void {
+    this.transaction(() => {
       this.database.prepare(`
-        UPDATE knowledge_cards
-        SET status = 'confirmed', index_status = 'pending', reviewed_at = ?,
-            current_revision = ?, deleted_at = NULL
-        WHERE id = ?
-      `).run(card.reviewedAt ?? now(), card.revision, card.id);
-      this.database.prepare(`
-        INSERT INTO indexing_outbox(card_id, status, attempt_count, last_error, updated_at)
-        VALUES (?, 'pending', 0, NULL, ?)
-        ON CONFLICT(card_id) DO UPDATE SET
-          status = 'pending', last_error = NULL, updated_at = excluded.updated_at
-      `).run(card.id, now());
+        UPDATE knowledge_cards SET status = 'failed', index_status = 'not_indexed'
+        WHERE id = ? AND status = 'draft'
+      `).run(cardId);
+      this.insertReviewEvent(event);
+      this.refreshReviewTask(event.reviewTaskId);
     });
   }
 
@@ -289,14 +449,27 @@ export class SqliteKnowledgeRepository implements KnowledgeRepository {
     ).run(cardId);
   }
 
-  softDelete(cardId: string): void {
+  softDelete(cardId: string, hierarchyAction?: "delete_set" | "detach_children"): void {
     this.transaction(() => {
-      this.database.prepare(
-        "UPDATE knowledge_cards SET status = 'deleted', index_status = 'not_indexed', deleted_at = ? WHERE id = ?"
-      ).run(now(), cardId);
-      this.database.prepare("DELETE FROM card_search WHERE card_id = ?").run(cardId);
-      this.database.prepare("DELETE FROM embeddings WHERE card_id = ?").run(cardId);
-      this.database.prepare("DELETE FROM indexing_outbox WHERE card_id = ?").run(cardId);
+      const childIds = rows(this.database.prepare(`
+        SELECT id FROM knowledge_cards WHERE parent_card_id = ? AND status <> 'deleted'
+      `).all(cardId)).map((item) => String(item.id));
+      if (childIds.length > 0 && !hierarchyAction) throw new Error("parent_has_active_children");
+      if (hierarchyAction === "detach_children") {
+        this.database.prepare(`
+          UPDATE knowledge_cards SET parent_card_id = NULL, sibling_order = NULL
+          WHERE parent_card_id = ? AND status <> 'deleted'
+        `).run(cardId);
+      }
+      const targets = hierarchyAction === "delete_set" ? [cardId, ...childIds] : [cardId];
+      for (const target of targets) {
+        this.database.prepare(
+          "UPDATE knowledge_cards SET status = 'deleted', index_status = 'not_indexed', deleted_at = ? WHERE id = ?"
+        ).run(now(), target);
+        this.database.prepare("DELETE FROM card_search WHERE card_id = ?").run(target);
+        this.database.prepare("DELETE FROM embeddings WHERE card_id = ?").run(target);
+        this.database.prepare("DELETE FROM indexing_outbox WHERE card_id = ?").run(target);
+      }
     });
   }
 
@@ -305,13 +478,23 @@ export class SqliteKnowledgeRepository implements KnowledgeRepository {
     if (!card || card.status !== "confirmed") {
       throw new Error("Only confirmed cards can be indexed");
     }
-    const searchablePoints = card.knowledgePoints.flatMap((point) => [
-      point.statement,
-      ...point.evidenceIds.flatMap((evidenceId) => {
-        const evidence = card.evidence.find((item) => item.id === evidenceId);
-        return evidence ? [evidence.quote] : [];
-      })
-    ]).join("\n");
+    const parentTitle = card.parentCardId
+      ? this.getCard(card.parentCardId, true)?.title ?? ""
+      : "";
+    const searchablePoints = [
+      card.cardType,
+      parentTitle,
+      ...card.structuredSections.flatMap((section) => [section.heading, section.content]),
+      card.question ?? "",
+      card.answerStatus === "source_provided" ? card.answer ?? "" : "",
+      ...card.knowledgePoints.flatMap((point) => [
+        point.statement,
+        ...point.evidenceIds.flatMap((evidenceId) => {
+          const evidence = card.evidence.find((item) => item.id === evidenceId);
+          return evidence ? [evidence.quote] : [];
+        })
+      ])
+    ].join("\n");
     this.transaction(() => {
       this.database.prepare(`
         INSERT INTO embeddings(card_id, model, vector_json, indexed_at)
@@ -431,8 +614,11 @@ export class SqliteKnowledgeRepository implements KnowledgeRepository {
 
   private insertEvidence(sourceId: string, evidence: EvidenceSpan[]) {
     const statement = this.database.prepare(`
-      INSERT INTO evidence_spans(id, source_id, locator, quote, start_offset, end_offset)
-      VALUES (?, ?, ?, ?, ?, ?)
+      INSERT INTO evidence_spans(
+        id, source_id, locator, quote, start_offset, end_offset,
+        semantic_reliability, reliability_reason
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     `);
     for (const span of evidence.filter((item) => item.evidenceType === "text")) {
       statement.run(
@@ -441,7 +627,9 @@ export class SqliteKnowledgeRepository implements KnowledgeRepository {
         span.locator,
         span.quote,
         span.startOffset,
-        span.endOffset
+        span.endOffset,
+        span.semanticReliability ?? null,
+        span.reliabilityReason ?? null
       );
     }
   }
@@ -596,8 +784,10 @@ export class SqliteKnowledgeRepository implements KnowledgeRepository {
     this.database.prepare(`
       INSERT INTO card_versions(
         card_id, revision, title, one_sentence_summary, category, tags_json,
-        generation_json, created_at, created_by
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        generation_json, created_at, created_by, structured_sections_json,
+        question_text, answer_text, answer_status, question_evidence_ids_json,
+        answer_evidence_ids_json
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       card.id,
       card.revision,
@@ -607,7 +797,13 @@ export class SqliteKnowledgeRepository implements KnowledgeRepository {
       JSON.stringify(card.tags),
       JSON.stringify(card.generation),
       now(),
-      createdBy
+      createdBy,
+      JSON.stringify(card.structuredSections),
+      card.question ?? null,
+      card.answer ?? null,
+      card.answerStatus ?? null,
+      JSON.stringify(card.questionEvidenceIds),
+      JSON.stringify(card.answerEvidenceIds)
     );
     const pointStatement = this.database.prepare(`
       INSERT INTO knowledge_points(id, card_id, revision, statement, grounding_status)
@@ -756,7 +952,8 @@ export class SqliteKnowledgeRepository implements KnowledgeRepository {
     }));
     if (evidenceBlocks.length > 0) source.evidenceBlocks = evidenceBlocks;
     const evidence = rows(this.database.prepare(`
-      SELECT id, locator, quote, start_offset, end_offset
+      SELECT id, locator, quote, start_offset, end_offset,
+             semantic_reliability, reliability_reason
       FROM evidence_spans WHERE source_id = ? ORDER BY start_offset
     `).all(String(cardRow.source_id))).map((item): EvidenceSpan => ({
       id: String(item.id),
@@ -764,7 +961,15 @@ export class SqliteKnowledgeRepository implements KnowledgeRepository {
       locator: String(item.locator),
       quote: String(item.quote),
       startOffset: Number(item.start_offset),
-      endOffset: Number(item.end_offset)
+      endOffset: Number(item.end_offset),
+      ...(item.semantic_reliability
+        ? {
+            semanticReliability: item.semantic_reliability as NonNullable<
+              EvidenceSpan["semanticReliability"]
+            >
+          }
+        : {}),
+      ...(item.reliability_reason ? { reliabilityReason: String(item.reliability_reason) } : {})
     }));
     evidence.push(...ocrRegions.map((region): EvidenceSpan => ({
       id: region.id,
@@ -848,10 +1053,23 @@ export class SqliteKnowledgeRepository implements KnowledgeRepository {
       sourceId: String(cardRow.source_id),
       status: cardRow.status as KnowledgeCard["status"],
       indexStatus: cardRow.index_status as KnowledgeCard["indexStatus"],
+      cardType: cardRow.card_type as KnowledgeCard["cardType"],
+      ...(cardRow.parent_card_id ? { parentCardId: String(cardRow.parent_card_id) } : {}),
+      ...(cardRow.sibling_order !== null && cardRow.sibling_order !== undefined
+        ? { siblingOrder: Number(cardRow.sibling_order) }
+        : {}),
       title: String(version.title),
       oneSentenceSummary: String(version.one_sentence_summary),
       category: String(version.category),
       tags: JSON.parse(String(version.tags_json)) as string[],
+      structuredSections: JSON.parse(String(version.structured_sections_json ?? "[]")) as KnowledgeCard["structuredSections"],
+      ...(version.question_text ? { question: String(version.question_text) } : {}),
+      ...(version.answer_text ? { answer: String(version.answer_text) } : {}),
+      ...(version.answer_status
+        ? { answerStatus: version.answer_status as NonNullable<KnowledgeCard["answerStatus"]> }
+        : {}),
+      questionEvidenceIds: JSON.parse(String(version.question_evidence_ids_json ?? "[]")) as string[],
+      answerEvidenceIds: JSON.parse(String(version.answer_evidence_ids_json ?? "[]")) as string[],
       knowledgePoints: points,
       aiSuggestions: suggestions,
       userNotes: notes,
@@ -865,11 +1083,95 @@ export class SqliteKnowledgeRepository implements KnowledgeRepository {
     };
   }
 
-  private transaction(operation: () => void) {
+  private hydrateReviewTask(task: Row): ReviewTask {
+    const members = rows(this.database.prepare(`
+      SELECT rtc.*, kc.current_revision
+      FROM review_task_cards rtc
+      JOIN knowledge_cards kc ON kc.id = rtc.card_id
+      WHERE rtc.review_task_id = ?
+      ORDER BY kc.parent_card_id IS NOT NULL, kc.sibling_order, kc.created_at
+    `).all(String(task.id)));
+    return {
+      id: String(task.id),
+      sourceId: String(task.source_id),
+      generationSetId: String(task.generation_set_id),
+      status: task.status as ReviewTask["status"],
+      version: Number(task.version),
+      cards: members.map((member) => {
+        const card = this.getCard(String(member.card_id), true)!;
+        const exclusionReasons = this.reviewExclusionReasons(card);
+        return {
+          cardId: String(member.card_id),
+          decision: member.decision as ReviewTask["cards"][number]["decision"],
+          eligible: exclusionReasons.length === 0 && card.status === "draft",
+          exclusionReasons,
+          cardRevision: Number(member.card_revision)
+        };
+      }),
+      createdAt: String(task.created_at),
+      ...(task.completed_at ? { completedAt: String(task.completed_at) } : {})
+    };
+  }
+
+  private refreshReviewTask(id: string): void {
+    const pending = Number(row(this.database.prepare(`
+      SELECT COUNT(*) AS count FROM review_task_cards
+      WHERE review_task_id = ? AND decision = 'pending'
+    `).get(id))?.count ?? 0);
+    this.database.prepare(`
+      UPDATE review_tasks
+      SET status = ?, version = version + 1, completed_at = ?
+      WHERE id = ?
+    `).run(pending === 0 ? "completed" : "in_progress", pending === 0 ? now() : null, id);
+  }
+
+  private reviewExclusionReasons(card: KnowledgeCard): string[] {
+    const reasons: string[] = [];
+    const referencedIds = new Set([
+      ...card.knowledgePoints.flatMap((point) => point.evidenceIds),
+      ...card.structuredSections.flatMap((section) => section.evidenceIds),
+      ...card.questionEvidenceIds,
+      ...card.answerEvidenceIds
+    ]);
+    const availableIds = new Set(card.evidence.map((item) => item.id));
+    if ([...referencedIds].some((id) => !availableIds.has(id))) {
+      reasons.push("invalid_evidence_reference");
+    }
+    for (const item of card.evidence) {
+      if (
+        referencedIds.has(item.id)
+        && (item.semanticReliability === "low" || item.semanticReliability === "unknown")
+      ) reasons.push(`evidence_reliability:${item.id}`);
+    }
+    if (card.cardType === "question" && (
+      !card.question?.trim() || Boolean(card.answer) || card.answerStatus !== "not_provided"
+    )) reasons.push("invalid_question_contract");
+    if (card.cardType === "qa" && (
+      !card.question?.trim() || !card.answer?.trim()
+      || card.answerStatus !== "source_provided"
+      || card.questionEvidenceIds.length === 0
+      || card.answerEvidenceIds.length === 0
+    )) reasons.push("missing_source_answer");
+    if (card.parentCardId) {
+      const parent = this.getCard(card.parentCardId, true);
+      if (!parent || parent.status === "deleted") reasons.push("invalid_parent");
+      else if (parent.sourceId !== card.sourceId) reasons.push("cross_source_parent");
+      else if (
+        (parent.cardType === "framework" && card.cardType !== "step")
+        || (parent.cardType === "collection" && !["question", "qa"].includes(card.cardType))
+      ) reasons.push("invalid_hierarchy");
+    } else if (["step", "question", "qa"].includes(card.cardType)) {
+      reasons.push("missing_parent");
+    }
+    return [...new Set(reasons)];
+  }
+
+  private transaction<T>(operation: () => T): T {
     this.database.exec("BEGIN IMMEDIATE");
     try {
-      operation();
+      const result = operation();
       this.database.exec("COMMIT");
+      return result;
     } catch (error) {
       this.database.exec("ROLLBACK");
       throw error;

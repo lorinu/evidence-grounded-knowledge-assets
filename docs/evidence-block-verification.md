@@ -16,11 +16,11 @@ The human-review boundary is the knowledge point plus its integrated paragraphs.
 - Fixed `evidence_assessments` plus `knowledge_cards` JSON, allowed reliability values, complete assessment coverage, unknown-evidence rejection and duplicate rejection.
 - One ingestion producing multiple independent draft cards that share one source.
 - Confirmation of image-backed cards while contributing OCR Regions remain `humanVerified=false`.
-- Low or unknown semantic reliability shown as a card-level warning without becoming a confirmation gate.
+- Low or unknown semantic reliability is shown as a card-level warning, excludes the card from set-level batch confirmation, and remains resolvable through focused individual review.
 - Integrated-paragraph revisions persisted separately from original block text and OCR provenance.
 - Evidence ID, source-image hash, geometry and contributing-region integrity remain hard confirmation boundaries.
 - Card confirmation, knowledge-point editing, paragraph editing, deletion and retrieval regression.
-- Review UI contains one task per card, no per-region verification controls, and remains responsive and accessible at 375px, 768px and 1440px.
+- Review UI contains one task per related source-generation set, preserves per-card decisions and audit, has no per-region verification controls, and remains responsive and accessible at 375px, 768px and 1440px.
 
 ## Acceptance boundary
 

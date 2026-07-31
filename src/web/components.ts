@@ -125,15 +125,28 @@ export function statusBadge(card: Card): string {
   return `<span class="status-badge ${card.status}"><span></span>${label}</span>`;
 }
 
+export function cardTypeLabel(type: Card["cardType"]): string {
+  return ({
+    legacy: "历史卡片",
+    framework: "框架",
+    step: "步骤",
+    guide: "指南",
+    collection: "题集",
+    question: "练习题",
+    qa: "题目与原答案"
+  } as const)[type ?? "legacy"];
+}
+
 export function knowledgeCard(card: Card, demoMode: boolean): string {
   return `
     <article class="knowledge-card ${card.status}" data-card-id="${card.id}">
       <div class="card-topline">
-        ${statusBadge(card)}
+        <div>${statusBadge(card)}<span class="type-badge">${cardTypeLabel(card.cardType)}</span></div>
         <time>${formatDate(card.reviewedAt ?? card.createdAt)}</time>
       </div>
       <a class="card-link" href="${withDemo(`/cards/${card.id}`, demoMode)}" data-link>
         <h3>${escapeHtml(card.title)}</h3>
+        ${card.parentCardId ? '<small class="parent-context">来自上级知识卡片</small>' : ""}
       </a>
       <p>${escapeHtml(card.oneSentenceSummary)}</p>
       <div class="tag-row">${card.tags.slice(0, 4).map((tag) => `<span>#${escapeHtml(tag)}</span>`).join("")}</div>
@@ -243,8 +256,18 @@ export function resultCard(result: SearchResult, index = 0): string {
       <div class="result-index" aria-label="第 ${index + 1} 个结果">${String(index + 1).padStart(2, "0")}</div>
       <div class="result-body">
         <h2>${escapeHtml(result.title)}</h2>
+        <div class="result-type-row"><span class="type-badge">${cardTypeLabel(result.cardType)}</span>
+          ${result.parentTitle ? `<span>归属：${escapeHtml(result.parentTitle)}</span>` : ""}
+          ${result.answerStatus === "not_provided" ? "<span>原帖未提供答案</span>" : ""}
+          ${result.answerStatus === "source_provided" ? "<span>含原帖答案</span>" : ""}
+        </div>
         <p class="result-summary">${escapeHtml(result.oneSentenceSummary)}</p>
         <div class="match-reason">${icon("spark")} ${escapeHtml(result.matchReason)}</div>
+        ${result.orderedChildren?.length ? `
+          <ol class="result-children">
+            ${result.orderedChildren.map((child) => `<li><span>${child.siblingOrder + 1}</span>${escapeHtml(child.title)}</li>`).join("")}
+          </ol>
+        ` : ""}
         <div class="result-points">
           ${result.knowledgePoints.map((point, pointIndex) => `
             <details ${pointIndex === 0 ? "open" : ""}>

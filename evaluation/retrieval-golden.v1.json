@@ -1,0 +1,39 @@
+{
+  "version": "retrieval-golden-v1",
+  "labelAuthority": "human-authored synthetic product contract",
+  "scope": "Deterministic top-five contract checks over four synthetic sources.",
+  "queries": [
+    {
+      "query": "如何写一份好的简历",
+      "intent": "task_solving",
+      "expectedTitle": "如何写一份好的简历",
+      "expectedType": "guide",
+      "expectedAnswerStatus": null,
+      "expectedParentTitle": null
+    },
+    {
+      "query": "如何定义一个 AI 功能的成功指标",
+      "intent": "practice",
+      "expectedTitle": "如何定义一个 AI 功能的成功指标?",
+      "expectedType": "question",
+      "expectedAnswerStatus": "not_provided",
+      "expectedParentTitle": "AI 产品经理常见面试题"
+    },
+    {
+      "query": "如何确定是否需要人工审核",
+      "intent": "practice",
+      "expectedTitle": "如何确定是否需要人工审核?",
+      "expectedType": "qa",
+      "expectedAnswerStatus": "source_provided",
+      "expectedParentTitle": "AI 产品经理面试问答"
+    },
+    {
+      "query": "Agent 评测框架流程",
+      "intent": "general",
+      "expectedTitle": "如何做 Agent 评测",
+      "expectedType": "framework",
+      "expectedAnswerStatus": null,
+      "expectedParentTitle": null
+    }
+  ]
+}
