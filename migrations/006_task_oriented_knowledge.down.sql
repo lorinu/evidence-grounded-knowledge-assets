@@ -1,0 +1,17 @@
+DROP INDEX IF EXISTS card_review_events_card_time;
+DROP TABLE IF EXISTS card_review_events;
+DROP TABLE IF EXISTS review_task_cards;
+DROP TABLE IF EXISTS review_tasks;
+DROP TRIGGER IF EXISTS knowledge_cards_parent_scope_update;
+DROP TRIGGER IF EXISTS knowledge_cards_parent_scope_insert;
+DROP INDEX IF EXISTS knowledge_cards_sibling_order;
+ALTER TABLE card_versions DROP COLUMN answer_evidence_ids_json;
+ALTER TABLE card_versions DROP COLUMN question_evidence_ids_json;
+ALTER TABLE card_versions DROP COLUMN answer_status;
+ALTER TABLE card_versions DROP COLUMN answer_text;
+ALTER TABLE card_versions DROP COLUMN question_text;
+ALTER TABLE card_versions DROP COLUMN structured_sections_json;
+ALTER TABLE knowledge_cards DROP COLUMN sibling_order;
+ALTER TABLE knowledge_cards DROP COLUMN parent_card_id;
+ALTER TABLE knowledge_cards DROP COLUMN card_type;
+ALTER TABLE workflow_runs DROP COLUMN review_task_id;

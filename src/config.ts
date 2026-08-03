@@ -7,6 +7,13 @@ const integerFromEnv = (fallback: number) =>
 const numberFromEnv = (fallback: number) =>
   z.preprocess((value) => value === undefined ? fallback : Number(value), z.number().min(0));
 
+const booleanFromEnv = (fallback: boolean) => z.preprocess((value) => {
+  if (value === undefined) return fallback;
+  if (typeof value === "boolean") return value;
+  if (typeof value === "string") return value.trim().toLowerCase() === "true";
+  return value;
+}, z.boolean());
+
 const schema = z.object({
   HOST: z.string().default("127.0.0.1"),
   PORT: integerFromEnv(3000),
@@ -19,6 +26,7 @@ const schema = z.object({
   FETCH_MAX_IMAGE_BYTES: integerFromEnv(8_000_000),
   FETCH_MAX_REDIRECTS: integerFromEnv(3),
   MIN_EXTRACTED_CHARS: integerFromEnv(80),
+  MIN_TEXT_ONLY_BODY_CHARS: integerFromEnv(200),
   SOURCE_INPUT_MAX_CHARS: integerFromEnv(10_000),
   LLM_PROVIDER: z.enum(["fake", "deepseek"]).default("fake"),
   LLM_MODEL: z.string().default("fake-grounded-v1"),
@@ -34,6 +42,9 @@ const schema = z.object({
   OCR_TIMEOUT_MS: integerFromEnv(120_000),
   OCR_MAX_RETRIES: integerFromEnv(2),
   BROWSER_ACQUISITION_PROXY_URL: z.string().url().optional(),
+  TEXT_ONLY_BROWSER_CHANNEL: z.enum(["chromium", "msedge"]).default("chromium"),
+  TEXT_ONLY_BROWSER_PROFILE_DIR: z.string().trim().min(1).optional(),
+  TEXT_ONLY_BROWSER_HEADLESS: booleanFromEnv(true),
   EMBEDDING_PROVIDER: z.enum(["fake"]).default("fake"),
   EMBEDDING_MODEL: z.string().default("fake-embedding-v1"),
   EMBEDDING_DIMENSIONS: integerFromEnv(64),
@@ -53,6 +64,7 @@ export type AppConfig = {
   fetchMaxImageBytes: number;
   fetchMaxRedirects: number;
   minExtractedChars: number;
+  minTextOnlyBodyChars: number;
   sourceInputMaxChars: number;
   llmProvider: "fake" | "deepseek";
   llmModel: string;
@@ -66,12 +78,21 @@ export type AppConfig = {
   ocrTimeoutMs: number;
   ocrMaxRetries: number;
   browserAcquisitionProxyUrl?: string;
+  textOnlyBrowserChannel: "chromium" | "msedge";
+  textOnlyBrowserProfileDir?: string;
+  textOnlyBrowserHeadless: boolean;
   embeddingProvider: "fake";
   embeddingModel: string;
   embeddingDimensions: number;
   retrievalThreshold: number;
   retrievalLimit: number;
 };
+
+export function textOnlyBrowserChannelOption(
+  channel: AppConfig["textOnlyBrowserChannel"]
+): { channel?: "msedge" } {
+  return channel === "msedge" ? { channel: "msedge" } : {};
+}
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const parsed = schema.parse(env);
@@ -91,6 +112,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     fetchMaxImageBytes: parsed.FETCH_MAX_IMAGE_BYTES,
     fetchMaxRedirects: parsed.FETCH_MAX_REDIRECTS,
     minExtractedChars: parsed.MIN_EXTRACTED_CHARS,
+    minTextOnlyBodyChars: parsed.MIN_TEXT_ONLY_BODY_CHARS,
     sourceInputMaxChars: parsed.SOURCE_INPUT_MAX_CHARS,
     llmProvider: parsed.LLM_PROVIDER,
     llmModel: parsed.LLM_MODEL,
@@ -106,6 +128,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     ...(parsed.BROWSER_ACQUISITION_PROXY_URL
       ? { browserAcquisitionProxyUrl: parsed.BROWSER_ACQUISITION_PROXY_URL }
       : {}),
+    textOnlyBrowserChannel: parsed.TEXT_ONLY_BROWSER_CHANNEL,
+    ...(parsed.TEXT_ONLY_BROWSER_PROFILE_DIR
+      ? { textOnlyBrowserProfileDir: path.resolve(parsed.TEXT_ONLY_BROWSER_PROFILE_DIR) }
+      : {}),
+    textOnlyBrowserHeadless: parsed.TEXT_ONLY_BROWSER_HEADLESS,
     embeddingProvider: parsed.EMBEDDING_PROVIDER,
     embeddingModel: parsed.EMBEDDING_MODEL,
     embeddingDimensions: parsed.EMBEDDING_DIMENSIONS,

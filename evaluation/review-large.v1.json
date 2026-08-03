@@ -1,0 +1,8 @@
+{
+  "version": "review-large-v1",
+  "questionCount": 20,
+  "flaggedQuestionIndex": 7,
+  "expectedReviewTaskCount": 1,
+  "expectedEligibleCount": 20,
+  "expectedExcludedCount": 1
+}

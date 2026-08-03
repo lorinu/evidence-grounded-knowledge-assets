@@ -117,8 +117,9 @@ function buildCard(index: number, definition: typeof fixtureDefinitions[number])
       return {
         id: `${id}-evidence-${pointIndex + 1}`,
         evidenceType: "image",
-        locator: "image-0001:region-0001",
+        locator: "image-0001:block-0001",
         quote: point,
+        originalQuote: point,
         imageId: "demo-ocr-image-1",
         imageOrder: 0,
         imageHash: "d".repeat(64),
@@ -136,7 +137,14 @@ function buildCard(index: number, definition: typeof fixtureDefinitions[number])
         ocrProvider: "alibaba-cloud-model-studio",
         ocrModel: "qwen-vl-ocr-2025-11-20",
         ocrModelVersion: "qwen-vl-ocr-2025-11-20",
-        imageUrl: "/demo-ocr-evidence.svg"
+        imageUrl: "/demo-ocr-evidence.svg",
+        regionIds: [`${id}-ocr-region-01`, `${id}-ocr-region-02`],
+        semanticReliability: "low",
+        reliabilityReason: "段落语义基本连贯，但与帖子正文缺少可交叉验证的文字。",
+        assessmentProvider: "fake",
+        assessmentModel: "fake-grounded-v1",
+        assessmentPromptVersion: "integrated-evidence-review-v2",
+        assessedAt: "2026-07-29T02:30:00.000Z"
       };
     }
     return {
@@ -146,6 +154,28 @@ function buildCard(index: number, definition: typeof fixtureDefinitions[number])
       quote: `${point} 这段原文用于验证知识点与来源之间的关系，并展示较长文字在不同视口下的换行表现。`
     };
   });
+  if (index === 2) {
+    evidence.push({
+      id: `${id}-ocr-region-01`,
+      evidenceType: "image",
+      locator: "image-0001:region-0001",
+      quote: definition.points[0]!,
+      imageId: "demo-ocr-image-1",
+      imageOrder: 0,
+      imageHash: "d".repeat(64),
+      boundingBox: {
+        x: 90, y: 235, width: 820, height: 70,
+        rotation: 0, coordinateSpace: "normalized_1000"
+      },
+      confidence: null,
+      confidenceSource: "unavailable",
+      humanVerified: false,
+      ocrProvider: "alibaba-cloud-model-studio",
+      ocrModel: "qwen-vl-ocr-2025-11-20",
+      ocrModelVersion: "qwen-vl-ocr-2025-11-20",
+      imageUrl: "/demo-ocr-evidence.svg"
+    });
+  }
   const createdAt = new Date(Date.UTC(2026, 6, 18 + index, 2 + index, 30)).toISOString();
   return {
     id,

@@ -89,6 +89,7 @@ describe("OCR API, review and retrieval lifecycle", () => {
         humanVerified: false,
         confidence: null
       });
+      expect(card.knowledgePoints[0]?.evidenceIds[0]).toMatch(/^eb_/u);
 
       const imageResponse = await app.inject({
         method: "GET",
@@ -97,37 +98,60 @@ describe("OCR API, review and retrieval lifecycle", () => {
       expect(imageResponse.statusCode).toBe(200);
       expect(imageResponse.rawPayload.equals(bytes)).toBe(true);
 
-      const blocked = await app.inject({
-        method: "POST",
-        url: `/api/cards/${run.cardId}/confirm`,
-        payload: {
-          title: card.title,
-          knowledgePoints: card.knowledgePoints
-        }
-      });
-      expect(blocked.statusCode).toBe(400);
-
-      const reviewed = await app.inject({
-        method: "PATCH",
-        url: `/api/cards/${run.cardId}/evidence/${card.evidence[0]!.id}`,
-        payload: {
-          humanVerified: true,
-          correctedText: "fixture OCR image 1"
-        }
-      });
-      expect(reviewed.statusCode).toBe(200);
-      expect(reviewed.json<{ evidence: Array<{ humanVerified: boolean }> }>()
-        .evidence[0]?.humanVerified).toBe(true);
-
+      const blockEvidence = card.evidence.find((item) => "regionIds" in item);
+      expect(blockEvidence).toBeDefined();
       const confirmed = await app.inject({
         method: "POST",
         url: `/api/cards/${run.cardId}/confirm`,
         payload: {
           title: card.title,
-          knowledgePoints: card.knowledgePoints
+          knowledgePoints: card.knowledgePoints,
+          evidenceRevisions: [{
+            evidenceId: blockEvidence!.id,
+            reviewedText: "fixture OCR image 1 reviewed as one integrated paragraph"
+          }]
         }
       });
       expect(confirmed.statusCode).toBe(200);
+      const confirmedCard = confirmed.json<{
+        evidence: Array<{
+          id: string;
+          quote: string;
+          originalQuote?: string;
+          humanVerified?: boolean;
+          semanticReliability?: string;
+        }>;
+        source: {
+          ocrRegions: Array<{ humanVerified: boolean; ocrText: string }>;
+          evidenceBlocks: Array<{ text: string; reviewedText?: string }>;
+        };
+      }>();
+      expect(confirmedCard.evidence.find((item) => item.id === blockEvidence!.id)).toMatchObject({
+        quote: "fixture OCR image 1 reviewed as one integrated paragraph",
+        originalQuote: "fixture OCR image 1",
+        semanticReliability: "high"
+      });
+      expect(confirmedCard.source.evidenceBlocks[0]).toMatchObject({
+        text: "fixture OCR image 1",
+        reviewedText: "fixture OCR image 1 reviewed as one integrated paragraph"
+      });
+      expect(confirmedCard.source.ocrRegions[0]).toMatchObject({
+        humanVerified: false,
+        ocrText: "fixture OCR image 1",
+        imageHash,
+        boundingBox: expect.objectContaining({
+          x: 100,
+          y: 100,
+          width: 800,
+          height: 80
+        })
+      });
+      expect(harness.database.prepare(
+        "SELECT reviewed_text, reviewed_by FROM evidence_block_revisions WHERE evidence_block_id = ?"
+      ).get(blockEvidence!.id)).toMatchObject({
+        reviewed_text: "fixture OCR image 1 reviewed as one integrated paragraph",
+        reviewed_by: "user"
+      });
 
       const search = await app.inject({
         method: "GET",

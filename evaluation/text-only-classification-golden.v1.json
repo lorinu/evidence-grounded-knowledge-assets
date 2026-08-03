@@ -1,0 +1,69 @@
+{
+  "schemaVersion": "text-only-classification-golden-v1",
+  "note": "Sanitized, query-free excerpts from the nine user-labelled text-dominant sources. Live access is evaluated separately.",
+  "samples": [
+    {
+      "id": "interview-nio-ai-evaluation",
+      "safeSourceUrl": "https://www.xiaohongshu.com/discovery/item/6a670d52000000001b01fa40",
+      "title": "蔚来面经 2026-07-27 AI 软件评测工程师",
+      "expectedType": "interview",
+      "body": "本场面试围绕 AI 软件评测工程师岗位展开。面试官连续提问:平时常用哪些 AI coding 工具?Skill 如何协作提高开发效率?实习里的动态有限状态机如何工作?调优方向怎么判断?异常检测是否有误报?如何去除误报和杂音?如何评估 Agent 的准确性以及 MCP 和第三方工具调用是否合理?对话型与问答型系统分别使用哪些评测指标?以上内容记录真实问题与追问,没有给出完整答案。"
+    },
+    {
+      "id": "interview-bytedance-intensity",
+      "safeSourceUrl": "https://www.xiaohongshu.com/discovery/item/6a59ea1b000000000101c7a8",
+      "title": "真实感受一下字节面试的强度",
+      "expectedType": "interview",
+      "body": "记录一次九十分钟的连续面试。面试官问:AI 产品从零到一是怎么规划的?为什么这个场景适合做 Agent 而不是普通 Workflow?用户痛点和核心指标怎么定义?提示词体系为什么这样设计?单 Agent 和多 Agent 如何选择?模型输出不好时如何定位是 Prompt、知识库、模型能力还是流程问题?如何建立离线评测和线上反馈闭环?多轮对话中如何处理不完整需求?这些都是实际提问,原文没有提供系统答案。"
+    },
+    {
+      "id": "interview-ai-pm-second-round",
+      "safeSourceUrl": "https://www.xiaohongshu.com/discovery/item/6a1d401400000000070297df",
+      "title": "AI 产品二面面经（无删减版）",
+      "expectedType": "interview",
+      "body": "刚结束 AI 产品二面,下面记录二面问题。作为负责人如何从零到一确定 MVP 第一版,做了什么、去掉了什么、为什么?竞品准确率更高时如何归类 Bad Case 并推动算法优化?面对六千条用户回答如何归类并输出可落地优化?同时管理多条业务线且资源不足时如何取舍?技术层、业务层和体验层的核心指标分别是什么?企业合规 AI 应如何规划?正文以真实问题列表为主体,没有给出答案。"
+    },
+    {
+      "id": "knowledge-rag-evaluation",
+      "safeSourceUrl": "https://www.xiaohongshu.com/discovery/item/69d503280000000022027c97",
+      "title": "如何评估一个 RAG 系统的质量",
+      "expectedType": "knowledge",
+      "body": "评估 RAG 系统需要从检索质量、生成质量、系统性能和业务效果建立指标体系。检索质量包括上下文精度和上下文召回率,分别衡量结果是否干净以及所需信息是否完整。生成质量包括忠实度和答案相关性,前者检查事实是否来自检索上下文,后者检查回答是否回应问题。生产环境还要评估端到端延迟、吞吐量、单次查询成本、任务成功率和用户满意度。这些指标形成可复用的评估框架。"
+    },
+    {
+      "id": "knowledge-ai-vs-traditional-product",
+      "safeSourceUrl": "https://www.xiaohongshu.com/discovery/item/69eb3d390000000020006007",
+      "title": "AI 产品和传统产品的区别",
+      "expectedType": "knowledge",
+      "body": "传统互联网产品由固定规则驱动,用户操作经过确定流程得到可预期结果;AI 产品由模型概率生成,同一问题可能出现不同回答,因此产品重点是约束幻觉、提升准确率并管理合理波动。传统研发链路通常是需求、设计、开发、测试和上线;AI 产品还包含场景定义、Prompt、数据标注、模型选择、效果评测和持续调优。二者在产品逻辑、研发链路、工作重心、体验标准和价值评估方面存在结构化差异。"
+    },
+    {
+      "id": "knowledge-rag-vibecoding-steps",
+      "safeSourceUrl": "https://www.xiaohongshu.com/discovery/item/6a534244000000000701144e",
+      "title": "vibecoding 0-1 搭建 RAG 问答完整步骤",
+      "expectedType": "knowledge",
+      "body": "从零搭建 RAG 问答可以分为多个步骤。第一步选择适合作为知识库的文档,要求专业词汇充足、问题类型覆盖广且有明确正确答案。第二步搭建切分、向量化、检索和生成管道,让系统返回相关文档片段并交给模型回答。第三步准备真实业务问题、正确答案和模型答案进行人工评测。第四步根据错误类型调整切块方式和检索重排序。正文以可复用的完整流程和操作步骤为主要目的。"
+    },
+    {
+      "id": "experience-interviewer-resume-advice",
+      "safeSourceUrl": "https://www.xiaohongshu.com/discovery/item/6a6b2ba8000000002501006c",
+      "title": "以面试官视角分享对简历和面试的建议",
+      "expectedType": "experience",
+      "body": "作者最近作为面试官连续面试多名校招生,根据看到的问题总结建议。作者认为简历第一印象、技术基础和沟通表达都会影响判断。实际看到的简历常有排版混乱、项目职责模糊、技术名词很多但个人贡献不足等问题;面试中也常出现项目不熟、基础概念模糊和难点说不清。作者建议简历保持简洁、项目描述形成闭环,并基于这次招聘经历提醒校招生深入准备基础内容。"
+    },
+    {
+      "id": "experience-senior-ai-product-hiring",
+      "safeSourceUrl": "https://www.xiaohongshu.com/discovery/item/6a567250000000000800349d",
+      "title": "从业四年后对 AI 产品招聘的经验总结",
+      "expectedType": "experience",
+      "body": "作者从互联网大厂到外企工作四年多,目前作为 ToB AI 产品招聘需求方,通过面试候选人总结出一些面向 junior 的经验。作者发现很多候选人只会堆叠 Prompt、Agent、RAG 等名词,但面试官真正关心为什么场景需要 AI、如何改变用户工作流、如何证明价值以及如何管理模型不确定性。作者基于亲身招聘经历建议候选人建立风险分层意识,并能说明评估指标、标注方法和版本优化依据。"
+    },
+    {
+      "id": "experience-ai-pm-offer-without-big-tech",
+      "safeSourceUrl": "https://www.xiaohongshu.com/discovery/item/6a5df4e4000000000c015c84",
+      "title": "没有大厂实习也能拿 AI PM offer",
+      "expectedType": "experience",
+      "body": "作者结合团队招聘实习生和筛选大量简历的经历,讨论没有大厂实习的学生如何传递能力信号。作者认为招聘方寻找的是聪明、踏实并有产品 sense 的候选人,大厂经历只是其中一种证明方式。没有相关实习时,可以通过持续输出的社媒账号、GitHub 项目、严谨研究、用户洞察报告或真实场景 Demo 展示创造力和思考能力。这些建议来自作者的招聘观察,并不代表所有公司的统一规则。"
+    }
+  ]
+}

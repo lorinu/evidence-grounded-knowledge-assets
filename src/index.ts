@@ -11,6 +11,17 @@ import { XiaohongshuTextExtractor } from "./infrastructure/xiaohongshu-extractor
 import { BrowserXiaohongshuExtractor } from "./infrastructure/browser-acquisition.js";
 import { QwenOcrProvider } from "./infrastructure/qwen-ocr-provider.js";
 import { createRetrievalService } from "./workflows/retrieval.js";
+import { SqliteTextOnlyRunRepository } from "./infrastructure/text-only-run-repository.js";
+import { BrowserTextOnlyExtractor } from "./infrastructure/text-only-browser-extractor.js";
+import {
+  DeepSeekTextClassifier,
+  DeepSeekTextJsonClient,
+  DeepSeekTypedTextCardGenerator,
+  FakeTextClassifier,
+  FakeTypedTextCardGenerator
+} from "./infrastructure/text-only-models.js";
+import { TextOnlyCardWorkflow } from "./workflows/text-only-card.js";
+import { TextOnlyCardService } from "./services/text-only-card-service.js";
 
 const config = loadConfig();
 const database = openDatabase(config.databasePath);
@@ -34,6 +45,22 @@ const retrievalService = createRetrievalService({
   threshold: config.retrievalThreshold,
   defaultLimit: config.retrievalLimit
 });
+const textOnlyRepository = new SqliteTextOnlyRunRepository(database);
+const textOnlyExtractor = new BrowserTextOnlyExtractor(config);
+const textOnlyClient = config.llmProvider === "deepseek" ? new DeepSeekTextJsonClient(config) : undefined;
+const textOnlyClassifier = textOnlyClient
+  ? new DeepSeekTextClassifier(textOnlyClient, config)
+  : new FakeTextClassifier();
+const textOnlyGenerator = textOnlyClient
+  ? new DeepSeekTypedTextCardGenerator(textOnlyClient, config)
+  : new FakeTypedTextCardGenerator();
+const textOnlyWorkflow = new TextOnlyCardWorkflow(
+  textOnlyRepository,
+  textOnlyExtractor,
+  textOnlyClassifier,
+  textOnlyGenerator
+);
+const textOnlyService = new TextOnlyCardService(config, textOnlyRepository, textOnlyWorkflow);
 const app = await createApp({
   config,
   repository,
@@ -41,7 +68,8 @@ const app = await createApp({
   ocrProvider,
   generator,
   embeddingProvider,
-  retrievalService
+  retrievalService,
+  textOnlyService
 });
 
 const shutdown = async () => {

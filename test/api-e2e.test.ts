@@ -208,6 +208,67 @@ describe("HTTP MVP flow", () => {
     harness.repository.close();
   });
 
+  it("reviews one generated set as a task while retaining card-level audit", async () => {
+    const harness = createHarness();
+    app = await createApp({
+      config: harness.config,
+      repository: harness.repository,
+      extractor: harness.extractor,
+      ocrProvider: harness.ocrProvider,
+      generator: harness.generator,
+      embeddingProvider: harness.embeddingProvider,
+      retrievalService: harness.retrieval
+    });
+    const ingestion = await app.inject({
+      method: "POST",
+      url: "/api/ingestions",
+      payload: { url: "https://www.xiaohongshu.com/explore/test-note" }
+    });
+    const run = ingestion.json<{ cardId: string; reviewTaskId: string }>();
+    const queue = await app.inject({ method: "GET", url: "/api/review-tasks" });
+    const task = queue.json<Array<{
+      id: string;
+      version: number;
+      cards: Array<{ cardId: string; eligible: boolean; card: { cardType: string } }>;
+    }>>()[0]!;
+    expect(task).toMatchObject({
+      id: run.reviewTaskId,
+      version: 1,
+      cards: [{ cardId: run.cardId, eligible: true, card: { cardType: "guide" } }]
+    });
+
+    const batch = await app.inject({
+      method: "POST",
+      url: `/api/review-tasks/${task.id}/confirm-eligible`,
+      payload: { expectedVersion: task.version, cardIds: [run.cardId] }
+    });
+    expect(batch.statusCode).toBe(200);
+    expect(batch.json<{ status: string; cards: Array<{ decision: string }> }>()).toMatchObject({
+      status: "completed",
+      cards: [{ decision: "confirmed" }]
+    });
+    const stale = await app.inject({
+      method: "POST",
+      url: `/api/review-tasks/${task.id}/confirm-eligible`,
+      payload: { expectedVersion: task.version, cardIds: [run.cardId] }
+    });
+    expect(stale.statusCode).toBe(409);
+    const events = await app.inject({
+      method: "GET",
+      url: `/api/cards/${run.cardId}/review-events`
+    });
+    expect(events.json<Array<{ method: string; batchActionId: string }>>()[0]).toMatchObject({
+      method: "batch",
+      batchActionId: expect.any(String)
+    });
+    const search = await app.inject({
+      method: "GET",
+      url: "/api/search?q=offline%20metrics&intent=task_solving"
+    });
+    expect(search.json<Array<{ appliedIntent: string }>>()[0]?.appliedIntent).toBe("task_solving");
+    harness.repository.close();
+  });
+
   it("serves the application shell for every deep-linkable product route", async () => {
     const harness = createHarness();
     app = await createApp({
@@ -223,6 +284,7 @@ describe("HTTP MVP flow", () => {
     for (const route of [
       "/",
       "/collect",
+      "/text-cards",
       "/review",
       "/library",
       "/cards/example-card",

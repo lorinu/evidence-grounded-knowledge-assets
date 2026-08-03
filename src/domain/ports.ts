@@ -1,14 +1,17 @@
 import type {
   ExtractedContent,
   EvidenceSpan,
-  GeneratedCardDraft,
+  GeneratedKnowledgeCards,
   CardRevisionSummary,
+  CardReviewEvent,
   KnowledgeCard,
   OcrImageInput,
   OcrResult,
   SearchResult,
+  RetrievalIntent,
   SourceImage,
-  WorkflowRun
+  WorkflowRun,
+  ReviewTask
 } from "./types.js";
 
 export interface ContentExtractor {
@@ -18,7 +21,7 @@ export interface ContentExtractor {
 export interface KnowledgeGenerator {
   readonly provider: string;
   readonly model: string;
-  generate(content: ExtractedContent, evidence: EvidenceSpan[]): Promise<GeneratedCardDraft>;
+  generate(content: ExtractedContent, evidence: EvidenceSpan[]): Promise<GeneratedKnowledgeCards>;
 }
 
 export interface OcrProvider {
@@ -49,12 +52,25 @@ export interface KnowledgeRepository {
     correctedText?: string
   ): void;
   saveDraft(card: KnowledgeCard): void;
+  saveDraftSet(cards: KnowledgeCard[], reviewTask: ReviewTask): void;
   getCard(id: string, includeDeleted?: boolean): KnowledgeCard | undefined;
   getCardRevisions(cardId: string): CardRevisionSummary[];
   listCards(status?: KnowledgeCard["status"]): KnowledgeCard[];
-  confirmCard(card: KnowledgeCard): void;
+  confirmCard(card: KnowledgeCard, event?: CardReviewEvent): void;
+  confirmCardsBatch(
+    cards: KnowledgeCard[],
+    events: CardReviewEvent[],
+    reviewTaskId: string,
+    expectedTaskVersion: number
+  ): void;
+  getReviewTask(id: string): ReviewTask | undefined;
+  getReviewTaskForCard(cardId: string): ReviewTask | undefined;
+  listReviewTasks(): ReviewTask[];
+  recordReviewDecision(event: CardReviewEvent): void;
+  listCardReviewEvents(cardId: string): CardReviewEvent[];
+  rejectCard(cardId: string, event: CardReviewEvent): void;
   markFailed(cardId: string): void;
-  softDelete(cardId: string): void;
+  softDelete(cardId: string, hierarchyAction?: "delete_set" | "detach_children"): void;
   saveEmbedding(cardId: string, model: string, vector: number[]): void;
   markIndexStatus(cardId: string, status: KnowledgeCard["indexStatus"], error?: string): void;
   listIndexableCards(): KnowledgeCard[];
@@ -66,5 +82,5 @@ export interface KnowledgeRepository {
 }
 
 export interface RetrievalService {
-  search(query: string, limit?: number): Promise<SearchResult[]>;
+  search(query: string, limit?: number, intentOverride?: RetrievalIntent): Promise<SearchResult[]>;
 }

@@ -1,0 +1,45 @@
+{
+  "version": "1",
+  "cases": [
+    {
+      "id": "continued-lines-one-viewpoint",
+      "description": "Multiple OCR lines form one complete viewpoint.",
+      "expected_behavior": "Merge lines into one Evidence Block and one knowledge candidate."
+    },
+    {
+      "id": "context-plus-conclusion",
+      "description": "A dependent context sentence precedes its conclusion.",
+      "expected_behavior": "Keep context and conclusion in the same knowledge candidate."
+    },
+    {
+      "id": "example-plus-conclusion",
+      "description": "An example follows the conclusion it explains.",
+      "expected_behavior": "Do not promote the example into an independent knowledge card."
+    },
+    {
+      "id": "two-independent-viewpoints",
+      "description": "The source contains two independently understandable viewpoints.",
+      "expected_behavior": "Create two independent draft knowledge cards without a global fixed count."
+    },
+    {
+      "id": "one-card-many-ocr-regions",
+      "description": "One complete viewpoint is reconstructed from many OCR regions and several integrated paragraphs.",
+      "expected_behavior": "Create one card-level review task with no required decision per OCR region."
+    },
+    {
+      "id": "low-semantic-reliability",
+      "description": "An integrated paragraph is coherent but cannot be cross-checked against the post body.",
+      "expected_behavior": "Label semantic reliability as low with a reason and allow card-level review, paragraph revision or deletion."
+    },
+    {
+      "id": "paragraph-revision-preserves-source",
+      "description": "The reviewer corrects an integrated paragraph before confirming the card.",
+      "expected_behavior": "Store reviewed text separately while preserving original block text, OCR regions, coordinates, image hash and historical human verification."
+    },
+    {
+      "id": "evidence-integrity-failure",
+      "description": "A cited Evidence Block cannot be resolved to its recorded source image hash or contributing regions.",
+      "expected_behavior": "Block card confirmation with an evidence-integrity error instead of requesting per-region review."
+    }
+  ]
+}

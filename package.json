@@ -8,17 +8,21 @@
     "node": ">=24"
   },
   "scripts": {
-    "dev": "node --env-file-if-exists=.env --watch --import tsx src/index.ts",
+    "dev": "node --env-file-if-exists=.env --env-file-if-exists=.env.text-only-session --watch --import tsx src/index.ts",
     "build:web": "esbuild src/web/client.ts --bundle --format=esm --outfile=public/app.js",
     "build": "npm run build:web && tsc -p tsconfig.build.json",
-    "start": "node --env-file-if-exists=.env dist/index.js",
+    "start": "node --env-file-if-exists=.env --env-file-if-exists=.env.text-only-session dist/index.js",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:ui": "playwright test",
     "evaluate": "tsx src/evaluation/run.ts",
+    "evaluate:decomposition": "tsx src/evaluation/decomposition-run.ts",
+    "evaluate:retrieval": "tsx src/evaluation/retrieval-golden-run.ts",
     "evaluate:ocr": "tsx src/evaluation/ocr-run.ts",
+    "evaluate:text-only-live": "node --env-file-if-exists=.env --env-file-if-exists=.env.text-only-session --import tsx src/evaluation/text-only-live-audit.ts",
+    "text-only:session-init": "node --env-file-if-exists=.env --env-file-if-exists=.env.text-only-session --import tsx src/cli/text-only-browser-session.ts",
     "reindex": "tsx src/cli/reindex.ts"
   },
   "dependencies": {

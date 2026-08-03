@@ -37,6 +37,7 @@ export function icon(name: keyof typeof icons, className = ""): string {
 }
 
 const navigation = [
+  { route: "textCards", label: "纯文本卡片", path: "/text-cards", icon: "spark" as const },
   { route: "dashboard", label: "总览", path: "/", icon: "dashboard" as const },
   { route: "collect", label: "添加收藏", path: "/collect", icon: "collect" as const },
   { route: "review", label: "待确认", path: "/review", icon: "review" as const },
@@ -125,15 +126,28 @@ export function statusBadge(card: Card): string {
   return `<span class="status-badge ${card.status}"><span></span>${label}</span>`;
 }
 
+export function cardTypeLabel(type: Card["cardType"]): string {
+  return ({
+    legacy: "历史卡片",
+    framework: "框架",
+    step: "步骤",
+    guide: "指南",
+    collection: "题集",
+    question: "练习题",
+    qa: "题目与原答案"
+  } as const)[type ?? "legacy"];
+}
+
 export function knowledgeCard(card: Card, demoMode: boolean): string {
   return `
     <article class="knowledge-card ${card.status}" data-card-id="${card.id}">
       <div class="card-topline">
-        ${statusBadge(card)}
+        <div>${statusBadge(card)}<span class="type-badge">${cardTypeLabel(card.cardType)}</span></div>
         <time>${formatDate(card.reviewedAt ?? card.createdAt)}</time>
       </div>
       <a class="card-link" href="${withDemo(`/cards/${card.id}`, demoMode)}" data-link>
         <h3>${escapeHtml(card.title)}</h3>
+        ${card.parentCardId ? '<small class="parent-context">来自上级知识卡片</small>' : ""}
       </a>
       <p>${escapeHtml(card.oneSentenceSummary)}</p>
       <div class="tag-row">${card.tags.slice(0, 4).map((tag) => `<span>#${escapeHtml(tag)}</span>`).join("")}</div>
@@ -154,31 +168,52 @@ export function evidenceQuote(
   const elementId = `${evidence.id}${options.instance ?? ""}`;
   if (evidence.evidenceType === "image" && evidence.imageId && evidence.boundingBox) {
     const box = evidence.boundingBox;
+    const isIntegratedBlock = Boolean(evidence.regionIds?.length);
     const confidence = evidence.confidence === null || evidence.confidence === undefined
       ? "服务商未提供置信度"
       : `${Math.round(evidence.confidence * 100)}%（${evidence.confidenceSource}）`;
+    const reliabilityLabels = {
+      high: "高",
+      medium: "中",
+      low: "低",
+      unknown: "未知"
+    } as const;
+    const reliability = evidence.semanticReliability
+      ? reliabilityLabels[evidence.semanticReliability]
+      : "未评估";
+    const reliabilityWarning = ["low", "unknown"].includes(evidence.semanticReliability ?? "")
+      ? " reliability-warning"
+      : "";
     return `
-      <figure class="evidence-quote image-evidence" id="${escapeHtml(elementId)}">
+      <figure class="evidence-quote image-evidence${reliabilityWarning}" id="${escapeHtml(elementId)}">
         <div class="image-evidence-frame">
-          <img src="${escapeHtml(evidence.imageUrl ?? `/api/images/${encodeURIComponent(evidence.imageId)}`)}" alt="第 ${(evidence.imageOrder ?? 0) + 1} 张原图，已标出 OCR 证据区域" loading="lazy" />
+          <img src="${escapeHtml(evidence.imageUrl ?? `/api/images/${encodeURIComponent(evidence.imageId)}`)}" alt="第 ${(evidence.imageOrder ?? 0) + 1} 张来源图片，已标出证据范围" loading="lazy" />
           <span class="ocr-region-box" style="left:${box.x / 10}%;top:${box.y / 10}%;width:${box.width / 10}%;height:${box.height / 10}%"></span>
         </div>
         <figcaption>
-          <div class="quote-meta">${icon("evidence")} <span>图片 ${(evidence.imageOrder ?? 0) + 1}</span><strong>OCR 原文证据</strong></div>
+          <div class="quote-meta">${icon("evidence")} <span>图片 ${(evidence.imageOrder ?? 0) + 1}</span><strong>${isIntegratedBlock ? "整合文字段落" : "OCR Region（只读溯源）"}</strong></div>
           <p>${escapeHtml(evidence.quote)}</p>
-          <dl class="ocr-provenance">
-            <div><dt>置信度</dt><dd>${escapeHtml(confidence)}</dd></div>
-            <div><dt>模型</dt><dd>${escapeHtml(`${evidence.ocrProvider ?? "unknown"} / ${evidence.ocrModelVersion ?? evidence.ocrModel ?? "unknown"}`)}</dd></div>
-            <div><dt>人工核验</dt><dd>${evidence.humanVerified ? "已核验" : "待核验"}</dd></div>
-          </dl>
-          ${options.review ? `
+          ${isIntegratedBlock ? `
+            <dl class="ocr-provenance">
+              <div><dt>语义可靠性</dt><dd>${escapeHtml(reliability)}</dd></div>
+              <div><dt>判断理由</dt><dd>${escapeHtml(evidence.reliabilityReason ?? "暂无评估理由")}</dd></div>
+              <div><dt>评估模型</dt><dd>${escapeHtml(`${evidence.assessmentProvider ?? "unknown"} / ${evidence.assessmentModel ?? "unknown"}`)}</dd></div>
+            </dl>
+            ${evidence.reviewedText && evidence.originalQuote !== evidence.reviewedText ? `
+              <details class="raw-source"><summary>查看机器整合原文</summary><p>${escapeHtml(evidence.originalQuote ?? "")}</p></details>
+            ` : ""}
+          ` : `
+            <dl class="ocr-provenance">
+              <div><dt>OCR 提供方置信度</dt><dd>${escapeHtml(confidence)}</dd></div>
+              <div><dt>OCR 模型</dt><dd>${escapeHtml(`${evidence.ocrProvider ?? "unknown"} / ${evidence.ocrModelVersion ?? evidence.ocrModel ?? "unknown"}`)}</dd></div>
+              <div><dt>历史人工核验</dt><dd>${evidence.humanVerified ? "有记录" : "无记录"}</dd></div>
+            </dl>
+          `}
+          ${options.review && isIntegratedBlock ? `
             <label class="ocr-correction-label">
-              核验或修正 OCR 原文
-              <textarea class="ocr-correction" data-region-id="${escapeHtml(evidence.id)}">${escapeHtml(evidence.quote)}</textarea>
+              审核或修订整合文字段落
+              <textarea class="evidence-block-review" data-evidence-id="${escapeHtml(evidence.id)}" data-current-text="${escapeHtml(evidence.quote)}">${escapeHtml(evidence.quote)}</textarea>
             </label>
-            <button class="button subtle verify-ocr" type="button" data-region-id="${escapeHtml(evidence.id)}" ${evidence.humanVerified ? "disabled" : ""}>
-              ${evidence.humanVerified ? "已与原图核验" : "确认文字与原图一致"}
-            </button>
           ` : ""}
         </figcaption>
       </figure>
@@ -222,8 +257,18 @@ export function resultCard(result: SearchResult, index = 0): string {
       <div class="result-index" aria-label="第 ${index + 1} 个结果">${String(index + 1).padStart(2, "0")}</div>
       <div class="result-body">
         <h2>${escapeHtml(result.title)}</h2>
+        <div class="result-type-row"><span class="type-badge">${cardTypeLabel(result.cardType)}</span>
+          ${result.parentTitle ? `<span>归属：${escapeHtml(result.parentTitle)}</span>` : ""}
+          ${result.answerStatus === "not_provided" ? "<span>原帖未提供答案</span>" : ""}
+          ${result.answerStatus === "source_provided" ? "<span>含原帖答案</span>" : ""}
+        </div>
         <p class="result-summary">${escapeHtml(result.oneSentenceSummary)}</p>
         <div class="match-reason">${icon("spark")} ${escapeHtml(result.matchReason)}</div>
+        ${result.orderedChildren?.length ? `
+          <ol class="result-children">
+            ${result.orderedChildren.map((child) => `<li><span>${child.siblingOrder + 1}</span>${escapeHtml(child.title)}</li>`).join("")}
+          </ol>
+        ` : ""}
         <div class="result-points">
           ${result.knowledgePoints.map((point, pointIndex) => `
             <details ${pointIndex === 0 ? "open" : ""}>

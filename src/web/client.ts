@@ -1,6 +1,7 @@
 import { KnowledgeApi } from "./api.js";
 import {
   appShell,
+  cardTypeLabel,
   escapeHtml,
   evidenceQuote,
   formatDate,
@@ -13,12 +14,14 @@ import {
   statusBadge,
   withDemo
 } from "./components.js";
-import type { Card, Revision, Route, SearchResult } from "./model.js";
+import type { Card, ReviewTask, Revision, Route, SearchResult } from "./model.js";
+import { bindTextOnly, textOnlyView } from "./text-only-view.js";
 
 const app = document.querySelector<HTMLElement>("#app")!;
 const demoMode = new URLSearchParams(window.location.search).has("demo");
 const api = new KnowledgeApi(demoMode);
 let cards: Card[] = [];
+let reviewTasks: ReviewTask[] = [];
 let libraryCategory = "全部";
 let librarySort = "recent";
 
@@ -26,12 +29,22 @@ function parseRoute(): Route {
   const url = new URL(window.location.href);
   const path = url.pathname.replace(/\/+$/u, "") || "/";
   if (path === "/collect") return { name: "collect" };
+  if (path === "/text-cards") return { name: "textCards" };
   if (path === "/review") {
     const cardId = url.searchParams.get("card");
     return cardId ? { name: "review", cardId } : { name: "review" };
   }
   if (path === "/library") return { name: "library" };
-  if (path === "/search") return { name: "search", query: url.searchParams.get("q") ?? "" };
+  if (path === "/search") {
+    const intent = url.searchParams.get("intent");
+    return {
+      name: "search",
+      query: url.searchParams.get("q") ?? "",
+      ...(["task_solving", "practice", "general"].includes(intent ?? "")
+        ? { intent: intent as "task_solving" | "practice" | "general" }
+        : {})
+    };
+  }
   const cardMatch = path.match(/^\/cards\/([^/]+)$/u);
   if (cardMatch?.[1]) return { name: "card", cardId: decodeURIComponent(cardMatch[1]) };
   return { name: "dashboard" };
@@ -53,6 +66,7 @@ function renderShell(route: Route, content: string) {
 
 function routeTitle(route: Route): string {
   switch (route.name) {
+    case "textCards": return "纯文本卡片";
     case "dashboard": return "总览";
     case "collect": return "添加收藏";
     case "review": return "待确认";
@@ -275,23 +289,31 @@ function bindCollect() {
   });
 }
 
-function reviewView(selected?: Card): string {
+function reviewView(selected?: Card, selectedTask?: ReviewTask): string {
   const drafts = cards.filter((card) => card.status === "draft");
   const active = selected ?? drafts[0];
-  const queue = drafts.map((card, index) => `
-    <a class="queue-item ${active?.id === card.id ? "active" : ""}" href="${href(`/review?card=${card.id}`)}" data-link>
+  const activeTask = selectedTask ?? reviewTasks.find((task) =>
+    task.cards.some((item) => item.cardId === active?.id)
+  ) ?? reviewTasks[0];
+  const queue = reviewTasks.filter((task) => task.status !== "completed").map((task, index) => {
+    const taskCards = task.cards.flatMap((item) => item.card ? [item.card] : []);
+    const target = task.cards.find((item) => item.decision === "pending")?.cardId ?? task.cards[0]?.cardId;
+    const pending = task.cards.filter((item) => item.decision === "pending").length;
+    const attention = task.cards.filter((item) => item.decision === "pending" && !item.eligible).length;
+    return `
+    <a class="queue-item ${activeTask?.id === task.id ? "active" : ""}" href="${href(`/review?card=${target ?? ""}`)}" data-link>
       <span>${String(index + 1).padStart(2, "0")}</span>
-      <div><strong>${escapeHtml(card.title)}</strong><small>${card.knowledgePoints.length} 个知识点 · ${card.evidence.length} 段证据</small></div>
+        <div><strong>${escapeHtml(taskCards[0]?.title ?? "一组知识卡片")}</strong><small>${task.cards.length} 张卡片 · ${pending} 张待处理${attention ? ` · ${attention} 张需关注` : ""}</small></div>
       ${icon("arrow")}
     </a>
-  `).join("");
+  `}).join("");
   return `
     <div class="page review-page">
       ${pageHeading({
         eyebrow: "HUMAN-IN-THE-LOOP",
         title: "决定什么成为知识资产。",
         description: "AI 只生成草稿。你确认标题、知识点和原文关系后，它才会进入正式知识库。",
-        action: `<div class="pending-chip"><strong>${drafts.length}</strong><span>等待确认</span></div>`
+        action: `<div class="pending-chip"><strong>${reviewTasks.filter((task) => task.status !== "completed").length}</strong><span>组审核任务</span></div>`
       })}
       ${!active ? statePanel({
         kind: "empty",
@@ -301,28 +323,54 @@ function reviewView(selected?: Card): string {
       }) : `
         <div class="review-layout">
           <aside class="review-queue" aria-label="待确认队列">
-            <div class="queue-heading"><span>待确认队列</span><strong>${drafts.length}</strong></div>
+            <div class="queue-heading"><span>按来源分组</span><strong>${reviewTasks.filter((task) => task.status !== "completed").length}</strong></div>
             ${queue}
           </aside>
-          ${reviewWorkbench(active)}
+          ${reviewWorkbench(active, activeTask)}
         </div>
       `}
     </div>
   `;
 }
 
-function reviewWorkbench(card: Card): string {
+function reviewWorkbench(card: Card, task?: ReviewTask): string {
   const evidenceMap = new Map(card.evidence.map((item) => [item.id, item]));
   const boundEvidenceIds = new Set(card.knowledgePoints.flatMap((point) => point.evidenceIds));
-  const hasUnverifiedImageEvidence = card.evidence.some((item) =>
-    boundEvidenceIds.has(item.id)
-    && item.evidenceType === "image"
-    && item.humanVerified !== true
-  );
+  const boundEvidence = card.evidence.filter((item) => boundEvidenceIds.has(item.id));
+  const contributingRegionIds = new Set(boundEvidence.flatMap((item) => item.regionIds ?? []));
+  const contributingRegions = card.evidence.filter((item) => contributingRegionIds.has(item.id));
+  const taskMembers = task?.cards ?? [];
   return `
     <section class="review-workbench" data-card-id="${card.id}">
+      ${task ? `
+        <div class="review-set-summary">
+          <div><span class="eyebrow">RELATED CARD SET</span><strong>${taskMembers.length} 张相关卡片</strong><small>每张卡片仍独立确认和留痕</small></div>
+          <div class="set-counts">
+            <span>${taskMembers.filter((item) => item.decision !== "pending").length} 已决定</span>
+            <span>${taskMembers.filter((item) => item.decision === "pending").length} 待处理</span>
+            <span>${taskMembers.filter((item) => !item.eligible && item.decision === "pending").length} 需关注</span>
+          </div>
+          <div class="set-card-nav" aria-label="本组卡片">
+            ${taskMembers.map((item) => `
+              <label class="${item.cardId === card.id ? "active" : ""} ${item.eligible ? "" : "attention"}">
+                <input class="batch-card" type="checkbox" value="${item.cardId}" ${item.eligible && item.decision === "pending" ? "checked" : "disabled"} />
+                <a href="${href(`/review?card=${item.cardId}`)}" data-link>
+                  <span>${cardTypeLabel(item.card?.cardType)}</span>
+                  <strong>${escapeHtml(item.card?.title ?? item.cardId)}</strong>
+                  <small>${item.decision === "pending" ? (item.eligible ? "可批量确认" : item.exclusionReasons.join("、")) : item.decision}</small>
+                </a>
+              </label>
+            `).join("")}
+          </div>
+          <div class="batch-review-row">
+            <button class="button quiet" type="button" id="show-attention">仅看需关注</button>
+            <button class="button primary" type="button" id="confirm-eligible">确认所选合格卡片</button>
+          </div>
+          <div id="batch-feedback" aria-live="polite"></div>
+        </div>
+      ` : ""}
       <div class="review-toolbar">
-        <div>${statusBadge(card)}<span>Revision ${card.revision}</span></div>
+        <div>${statusBadge(card)}<span class="type-badge">${cardTypeLabel(card.cardType)}</span><span>Revision ${card.revision}</span></div>
         <a href="${escapeHtml(card.source.canonicalUrl)}" target="_blank" rel="noreferrer">查看原帖 ${icon("external")}</a>
       </div>
       <div class="review-columns">
@@ -332,9 +380,19 @@ function reviewWorkbench(card: Card): string {
             <input id="review-title" class="title-field" value="${escapeHtml(card.title)}" required />
           </div>
           <div class="review-section-heading">
-            <div><span>CORE KNOWLEDGE</span><h2>核心知识点</h2></div>
-            <small>${card.knowledgePoints.length} 项</small>
+            <div><span>KNOWLEDGE CARD</span><h2>提炼后的完整观点</h2></div>
+            <small>1 张卡片</small>
           </div>
+          ${card.parentCardId ? `<p class="parent-context">上级卡片：${escapeHtml(taskMembers.find((item) => item.cardId === card.parentCardId)?.card?.title ?? "同组父卡")}</p>` : ""}
+          ${card.question ? `
+            <section class="typed-content question-content">
+              <span>${card.answerStatus === "source_provided" ? "题目与原帖答案" : "练习题"}</span>
+              <h3>${escapeHtml(card.question)}</h3>
+              ${card.answerStatus === "source_provided"
+                ? `<div class="source-answer"><small>原帖提供的答案</small><p>${escapeHtml(card.answer ?? "")}</p></div>`
+                : '<p class="no-answer">原帖未提供答案；系统不会调用外部知识补写。</p>'}
+            </section>
+          ` : ""}
           <div id="point-editors">
             ${card.knowledgePoints.map((point, index) => `
               <article class="point-editor" data-point-index="${index}">
@@ -347,7 +405,7 @@ function reviewWorkbench(card: Card): string {
                     ${icon("evidence")} ${point.evidenceIds.length} 段原文证据
                   </button>
                   <div class="mobile-evidence">
-                    ${point.evidenceIds.map((id) => evidenceMap.get(id)).filter(Boolean).map((item) => evidenceQuote(item!, { review: true, instance: "-mobile" })).join("")}
+                    ${point.evidenceIds.map((id) => evidenceMap.get(id)).filter(Boolean).map((item) => evidenceQuote(item!, { review: Boolean(item!.regionIds), instance: "-mobile" })).join("")}
                   </div>
                 </div>
               </article>
@@ -370,8 +428,14 @@ function reviewWorkbench(card: Card): string {
             <div><span>SOURCE EVIDENCE</span><h2>原文证据</h2></div>
             <span>${card.evidence.length} 段</span>
           </div>
-          <p class="evidence-intro">知识点只能引用这里保存的原文。点击左侧证据标签可定位。</p>
-          ${card.evidence.map((item) => evidenceQuote(item, { review: true })).join("")}
+          <p class="evidence-intro">请确认知识点与整合文字段落是否完整一致。OCR Region 仅保留为只读溯源，不需要逐条点击。</p>
+          ${boundEvidence.map((item) => evidenceQuote(item, { review: Boolean(item.regionIds) })).join("")}
+          ${contributingRegions.length ? `
+            <details class="raw-source">
+              <summary>诊断信息：查看构成段落的 ${contributingRegions.length} 个 OCR Region</summary>
+              ${contributingRegions.map((item) => evidenceQuote(item)).join("")}
+            </details>
+          ` : ""}
           <details class="raw-source">
             <summary>查看完整提取文本</summary>
             <p>${escapeHtml(card.source.rawText)}</p>
@@ -379,39 +443,47 @@ function reviewWorkbench(card: Card): string {
         </aside>
       </div>
       <div class="review-actions">
-        <button class="button subtle danger-text" type="button" id="reject-card">内容识别有误</button>
-        <div><span>${hasUnverifiedImageEvidence ? "请先逐条核验图片 OCR 证据" : "确认后进入正式知识库"}</span><button class="button primary" form="review-form" type="submit" ${hasUnverifiedImageEvidence ? "disabled" : ""}>确认并入库 ${icon("arrow")}</button></div>
+        <button class="button subtle danger-text" type="button" id="reject-card">删除这张知识候选</button>
+        <div><span>一次确认当前知识点及全部整合段落</span><button class="button primary" form="review-form" type="submit">确认并入库 ${icon("arrow")}</button></div>
       </div>
     </section>
   `;
 }
 
-function bindReview(active?: Card) {
+function bindReview(active?: Card, task?: ReviewTask) {
   if (!active) return;
+  document.querySelector("#confirm-eligible")?.addEventListener("click", async () => {
+    if (!task) return;
+    const button = document.querySelector<HTMLButtonElement>("#confirm-eligible")!;
+    const feedback = document.querySelector<HTMLElement>("#batch-feedback")!;
+    const cardIds = Array.from(document.querySelectorAll<HTMLInputElement>(".batch-card:checked"))
+      .map((input) => input.value);
+    button.disabled = true;
+    try {
+      await api.confirmEligible(task, cardIds);
+      cards = await api.listCards();
+      reviewTasks = await api.listReviewTasks();
+      navigate(href("/review"));
+    } catch (error) {
+      feedback.innerHTML = statePanel({
+        kind: "error",
+        title: "批量确认未执行",
+        description: error instanceof Error ? error.message : "任务可能已变化，请刷新后重试。"
+      });
+    } finally {
+      button.disabled = false;
+    }
+  });
+  document.querySelector("#show-attention")?.addEventListener("click", () => {
+    const flagged = task?.cards.find((item) => item.decision === "pending" && !item.eligible);
+    if (flagged) navigate(href(`/review?card=${flagged.cardId}`));
+  });
   document.querySelectorAll<HTMLButtonElement>(".evidence-jump").forEach((button) => {
     button.addEventListener("click", () => {
       const target = document.querySelector<HTMLElement>(`#${CSS.escape(button.dataset.evidenceTarget ?? "")}`);
       target?.scrollIntoView({ behavior: "smooth", block: "center" });
       target?.classList.add("highlight");
       window.setTimeout(() => target?.classList.remove("highlight"), 1_200);
-    });
-  });
-  document.querySelectorAll<HTMLButtonElement>(".verify-ocr").forEach((button) => {
-    button.addEventListener("click", async () => {
-      const regionId = button.dataset.regionId ?? "";
-      const correction = document.querySelector<HTMLTextAreaElement>(
-        `.ocr-correction[data-region-id="${CSS.escape(regionId)}"]`
-      )?.value ?? "";
-      button.disabled = true;
-      button.textContent = "正在保存核验…";
-      try {
-        await api.reviewOcrEvidence(active, regionId, correction);
-        cards = await api.listCards();
-        await render();
-      } catch (error) {
-        button.disabled = false;
-        button.textContent = error instanceof Error ? error.message : "核验保存失败";
-      }
     });
   });
   const form = document.querySelector<HTMLFormElement>("#review-form");
@@ -426,13 +498,23 @@ function bindReview(active?: Card) {
         statement: element.querySelector<HTMLTextAreaElement>(".point-statement")!.value.trim(),
         evidenceIds: element.querySelector<HTMLInputElement>(".point-evidence")!.value.split(",").filter(Boolean)
       }));
+      const evidenceRevisions = Array.from(
+        form.closest(".review-workbench")!.querySelectorAll<HTMLTextAreaElement>(".evidence-block-review")
+      ).flatMap((element) => {
+        const reviewedText = element.value.trim();
+        return reviewedText && reviewedText !== element.dataset.currentText
+          ? [{ evidenceId: element.dataset.evidenceId ?? "", reviewedText }]
+          : [];
+      });
       const updated = await api.save(active, {
         title: form.querySelector<HTMLInputElement>("#review-title")!.value.trim(),
         knowledgePoints,
+        evidenceRevisions,
         userNotes: form.querySelector<HTMLTextAreaElement>("#review-notes")!.value
           .split("\n").map((item) => item.trim()).filter(Boolean)
       });
       cards = await api.listCards();
+      reviewTasks = await api.listReviewTasks();
       feedback.innerHTML = statePanel({
         kind: "success",
         title: "已经成为正式知识资产",
@@ -453,9 +535,10 @@ function bindReview(active?: Card) {
     }
   });
   document.querySelector("#reject-card")?.addEventListener("click", async () => {
-    if (!window.confirm("确认将这张草稿标记为识别失败吗？")) return;
-    await api.reject(active);
+    if (!window.confirm("确认删除这张知识候选吗？来源图片、OCR Region 和 Evidence Block 会继续保留。")) return;
+    await api.delete(active);
     cards = await api.listCards();
+    reviewTasks = await api.listReviewTasks();
     navigate(href("/review"));
   });
 }
@@ -534,15 +617,19 @@ function bindLibrary() {
 
 function cardDetailView(card: Card, revisions: Revision[]): string {
   const evidenceMap = new Map(card.evidence.map((item) => [item.id, item]));
+  const parent = card.parentCardId ? cards.find((item) => item.id === card.parentCardId) : undefined;
+  const children = cards.filter((item) => item.parentCardId === card.id)
+    .sort((left, right) => (left.siblingOrder ?? 0) - (right.siblingOrder ?? 0));
   return `
     <div class="page detail-page">
       <a class="back-link" href="${href("/library")}" data-link>${icon("back")} 返回知识库</a>
       <header class="asset-header">
         <div>
-          <div class="asset-kicker">${statusBadge(card)}<span>${escapeHtml(card.category)}</span></div>
+          <div class="asset-kicker">${statusBadge(card)}<span class="type-badge">${cardTypeLabel(card.cardType)}</span><span>${escapeHtml(card.category)}</span></div>
           <h1>${escapeHtml(card.title)}</h1>
           <p>${escapeHtml(card.oneSentenceSummary)}</p>
           <div class="tag-row">${card.tags.map((tag) => `<span>#${escapeHtml(tag)}</span>`).join("")}</div>
+          ${parent ? `<a class="parent-context" href="${href(`/cards/${parent.id}`)}" data-link>上级：${escapeHtml(parent.title)}</a>` : ""}
         </div>
         <div class="asset-actions">
           <a class="button quiet" href="${escapeHtml(card.source.canonicalUrl)}" target="_blank" rel="noreferrer">原帖 ${icon("external")}</a>
@@ -557,6 +644,21 @@ function cardDetailView(card: Card, revisions: Revision[]): string {
       </div>
       <section class="asset-content-grid">
         <div class="asset-knowledge">
+          ${card.question ? `
+            <section class="typed-content question-content">
+              <span>${card.answerStatus === "source_provided" ? "含原帖答案" : "原帖未提供答案"}</span>
+              <h2>${escapeHtml(card.question)}</h2>
+              ${card.answerStatus === "source_provided"
+                ? `<div class="source-answer"><small>原帖答案</small><p>${escapeHtml(card.answer ?? "")}</p></div>`
+                : '<p class="no-answer">这是一道练习题。系统不会生成或暗示不存在的答案。</p>'}
+            </section>
+          ` : ""}
+          ${children.length ? `
+            <section class="ordered-children">
+              <p class="eyebrow">ORDERED CHILDREN</p><h2>包含的知识卡片</h2>
+              ${children.map((child, index) => `<a href="${href(`/cards/${child.id}`)}" data-link><span>${String(index + 1).padStart(2, "0")}</span><div><small>${cardTypeLabel(child.cardType)}</small><strong>${escapeHtml(child.title)}</strong></div>${icon("arrow")}</a>`).join("")}
+            </section>
+          ` : ""}
           <div class="section-title-row"><div><p class="eyebrow">CORE KNOWLEDGE</p><h2>核心知识点</h2></div><span>${card.knowledgePoints.length} 项</span></div>
           ${card.knowledgePoints.map((point, index) => `
             <article class="asset-point">
@@ -593,14 +695,25 @@ function cardDetailView(card: Card, revisions: Revision[]): string {
 
 function bindCardDetail(card: Card) {
   document.querySelector("#delete-card")?.addEventListener("click", async () => {
-    if (!window.confirm("确定删除这张知识资产吗？它将从搜索索引中移除。")) return;
-    await api.delete(card);
+    const hasChildren = cards.some((item) => item.parentCardId === card.id);
+    let hierarchyAction: "delete_set" | "detach_children" | undefined;
+    if (hasChildren) {
+      hierarchyAction = window.confirm("此父卡仍有子卡。确定会删除整组；取消后可选择只删除父卡并保留子卡。")
+        ? "delete_set"
+        : "detach_children";
+      if (!window.confirm(hierarchyAction === "delete_set" ? "确认删除父卡及全部子卡？" : "确认删除父卡并保留独立子卡？")) return;
+    } else if (!window.confirm("确定删除这张知识资产吗？它将从搜索索引中移除。")) return;
+    await api.delete(card, hierarchyAction);
     cards = await api.listCards();
     navigate(href("/library"));
   });
 }
 
-function searchView(query: string, results?: SearchResult[]): string {
+function searchView(
+  query: string,
+  results?: SearchResult[],
+  intent?: "task_solving" | "practice" | "general"
+): string {
   const hasQuery = Boolean(query.trim());
   return `
     <div class="page search-page">
@@ -612,6 +725,14 @@ function searchView(query: string, results?: SearchResult[]): string {
       <form id="search-form" class="search-hero">
         ${icon("search")}
         <input id="search-query" name="q" type="search" value="${escapeHtml(query)}" placeholder="例如：AI 产品评测应该如何处理 Bad Case？" aria-label="搜索已确认知识资产" required />
+        <label class="intent-select">检索目的
+          <select name="intent">
+            <option value="" ${!intent ? "selected" : ""}>自动判断</option>
+            <option value="task_solving" ${intent === "task_solving" ? "selected" : ""}>解决任务</option>
+            <option value="practice" ${intent === "practice" ? "selected" : ""}>面试练习</option>
+            <option value="general" ${intent === "general" ? "selected" : ""}>一般查找</option>
+          </select>
+        </label>
         <button type="submit">搜索知识</button>
       </form>
       <div class="search-trust"><span>${icon("evidence")} 只搜索已确认资产</span><span>不使用外部知识补写答案</span></div>
@@ -627,7 +748,7 @@ function searchView(query: string, results?: SearchResult[]): string {
             </div>
           </section>
         ` : results === undefined ? skeletonCards(3) : results.length ? `
-          <div class="search-result-heading"><div><p class="eyebrow">GROUNDED RESULTS</p><h2>${results.length} 个有依据的结果</h2></div><span>查询：${escapeHtml(query)}</span></div>
+          <div class="search-result-heading"><div><p class="eyebrow">GROUNDED RESULTS</p><h2>${results.length} 个有依据的结果</h2><small>识别目的：${results[0]?.detectedIntent ?? "general"} · 当前排序：${results[0]?.appliedIntent ?? intent ?? "general"}</small></div><span>查询：${escapeHtml(query)}</span></div>
           <div class="search-results">${results.map(resultCard).join("")}</div>
         ` : statePanel({
           kind: "empty",
@@ -645,7 +766,8 @@ function bindSearch() {
   form?.addEventListener("submit", (event) => {
     event.preventDefault();
     const query = new FormData(form).get("q")?.toString().trim();
-    if (query) navigate(href(`/search?q=${encodeURIComponent(query)}`));
+    const intent = new FormData(form).get("intent")?.toString();
+    if (query) navigate(href(`/search?q=${encodeURIComponent(query)}${intent ? `&intent=${intent}` : ""}`));
   });
   document.querySelectorAll<HTMLButtonElement>("[data-query]").forEach((button) => {
     button.addEventListener("click", () => navigate(href(`/search?q=${encodeURIComponent(button.dataset.query ?? "")}`)));
@@ -670,10 +792,21 @@ async function render() {
         renderShell(route, collectView());
         bindCollect();
         break;
+      case "textCards":
+        renderShell(route, textOnlyView());
+        bindTextOnly(api);
+        break;
       case "review": {
+        reviewTasks = await api.listReviewTasks();
         const active = route.cardId ? await api.getCard(route.cardId) : undefined;
-        renderShell(route, reviewView(active));
-        bindReview(active ?? cards.find((card) => card.status === "draft"));
+        const selected = active ?? reviewTasks.flatMap((task) =>
+          task.cards.flatMap((item) => item.card ? [item.card] : [])
+        ).find((card) => card.status === "draft");
+        const selectedTask = reviewTasks.find((task) =>
+          task.cards.some((item) => item.cardId === selected?.id)
+        );
+        renderShell(route, reviewView(selected, selectedTask));
+        bindReview(selected, selectedTask);
         break;
       }
       case "library":
@@ -688,8 +821,8 @@ async function render() {
         break;
       }
       case "search": {
-        const results = route.query.trim() ? await api.search(route.query) : undefined;
-        renderShell(route, searchView(route.query, results));
+        const results = route.query.trim() ? await api.search(route.query, route.intent) : undefined;
+        renderShell(route, searchView(route.query, results, route.intent));
         bindSearch();
         break;
       }

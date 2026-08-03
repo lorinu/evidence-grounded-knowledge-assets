@@ -1,66 +1,40 @@
 import { describe, expect, it } from "vitest";
-import type { OcrRegion } from "../src/domain/types.js";
+import type { EvidenceBlock } from "../src/domain/types.js";
 import { deduplicateAndOrderKnowledgeInput } from "../src/domain/mixed-evidence.js";
 
-function region(overrides: Partial<OcrRegion> & Pick<OcrRegion, "id" | "ocrText">): OcrRegion {
+function block(id: string, text: string, imageOrder = 0, order = 0): EvidenceBlock {
   return {
-    imageId: "image-1",
-    imageOrder: 0,
-    imageHash: "a".repeat(64),
-    regionOrder: 0,
-    boundingBox: {
-      x: 100,
-      y: 100,
-      width: 800,
-      height: 50,
-      rotation: 0,
-      coordinateSpace: "normalized_1000"
-    },
-    confidence: null,
-    confidenceSource: "unavailable",
-    humanVerified: false,
-    ocrProvider: "fake",
-    ocrModel: "fake-ocr",
-    ocrModelVersion: "fake-ocr-v1",
-    ...overrides
+    evidenceId: id, imageId: `image-${imageOrder}`, imageOrder,
+    imageHash: "a".repeat(64), order, text,
+    semanticReliability: "unknown",
+    reliabilityReason: "not assessed",
+    assessmentProvider: "unassessed",
+    assessmentModel: "unassessed",
+    assessmentPromptVersion: "unassessed",
+    assessedAt: "",
+    boundingBox: { x: 100, y: 100 + order * 100, width: 800, height: 50, rotation: 0, coordinateSpace: "normalized_1000" },
+    regions: [{ regionId: `${id}-region`, regionOrder: order, text, boundingBox: {
+      x: 100, y: 100 + order * 100, width: 800, height: 50, rotation: 0, coordinateSpace: "normalized_1000"
+    } }]
   };
 }
 
 describe("mixed evidence ordering", () => {
-  it("deduplicates normalized body/OCR text and preserves every locator", () => {
+  it("deduplicates body and Evidence Block text while preserving provenance", () => {
     const output = deduplicateAndOrderKnowledgeInput(
-      [{ locator: "block-0001", order: 0, text: "AI 产品判断能力" }],
-      [
-        region({ id: "ocr-2", ocrText: "AI产品判断能力", imageId: "image-2", imageOrder: 1 }),
-        region({ id: "ocr-1", ocrText: "AI 产品判断能力", imageOrder: 0 })
-      ]
+      [{ locator: "body-1", order: 0, text: "Same knowledge" }],
+      [block("eb-1", "Same knowledge")]
     );
     expect(output).toHaveLength(1);
-    expect(output[0]?.provenance).toHaveLength(3);
-    expect(output[0]?.provenance.map((item) => item.evidenceType)).toEqual([
-      "text",
-      "image",
-      "image"
-    ]);
+    expect(output[0]?.provenance.map((item) => item.evidenceType)).toEqual(["text", "image"]);
   });
 
-  it("orders image regions by image order and geometric reading order", () => {
+  it("orders blocks by image and block order", () => {
     const output = deduplicateAndOrderKnowledgeInput([], [
-      region({ id: "later-image", ocrText: "第三段内容", imageOrder: 1 }),
-      region({
-        id: "lower-region",
-        ocrText: "第二段内容",
-        boundingBox: {
-          x: 100,
-          y: 300,
-          width: 800,
-          height: 50,
-          rotation: 0,
-          coordinateSpace: "normalized_1000"
-        }
-      }),
-      region({ id: "upper-region", ocrText: "第一段内容" })
+      block("later-image", "third", 1, 0),
+      block("second", "second", 0, 1),
+      block("first", "first", 0, 0)
     ]);
-    expect(output.map((item) => item.text)).toEqual(["第一段内容", "第二段内容", "第三段内容"]);
+    expect(output.map((item) => item.text)).toEqual(["first", "second", "third"]);
   });
 });
