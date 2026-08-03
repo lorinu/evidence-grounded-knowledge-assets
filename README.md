@@ -102,8 +102,51 @@ npm test
 npm run build
 npm run evaluate
 npm run evaluate:ocr
+npm run evaluate:text-only-live
 npm run test:ui
 ```
+
+The independent text-only workflow is available at `/text-cards`. It extracts DOM title/body text,
+classifies the primary purpose, and routes to one frozen card template. It never falls back to OCR.
+The opt-in live audit reads ephemeral inputs from `TEXT_ONLY_SOURCE_INPUTS_JSON` and prints only
+query-free source identities and aggregate outcomes; it does not write source HTML, images, or cards.
+It defaults to acquisition-only verification. Set `TEXT_ONLY_LIVE_ACQUISITION_ONLY=false` only when
+an explicit live classifier/generator compatibility check is also intended.
+
+### Optional local text-only browser session
+
+Anonymous Playwright access may receive Xiaohongshu `300012`/`300031`, login-only or verification
+pages even when the same link is visible in an already logged-in interactive browser. No general
+public note-body reading API was found in the reviewed official documentation, and the public
+`robots.txt` disallows generic automated crawling. This project therefore supports only
+user-initiated, one-link-at-a-time personal extraction. It does not solve CAPTCHA, retry through a
+challenge, spoof browser fingerprints or perform bulk crawling.
+
+To opt into a dedicated local Playwright session, configure:
+
+```dotenv
+TEXT_ONLY_BROWSER_CHANNEL=msedge
+TEXT_ONLY_BROWSER_PROFILE_DIR=./data/text-only-edge-profile
+TEXT_ONLY_BROWSER_HEADLESS=false
+```
+
+`TEXT_ONLY_BROWSER_CHANNEL` accepts `chromium` (default) or `msedge`. The `msedge` option launches
+the locally installed Microsoft Edge executable through Playwright. Keep the profile under ignored
+`data/`; it contains sensitive local session cookies. Use a new dedicated directory for each browser
+channel and never point the setting at your normal Chrome or Edge profile. Initialize it explicitly:
+
+```powershell
+npm run text-only:session-init
+```
+
+Complete ordinary login or verification yourself in the visible browser, return to the terminal and
+press Enter, then start or restart `npm run dev`. The application does not request or store the
+password and does not copy cookies into SQLite. A session can improve compatibility but cannot
+guarantee access; any remaining challenge stops before classification, generation and OCR.
+
+See `docs/text-only-source-access-investigation.md` for the observed access boundary,
+`docs/text-only-workflow-verification.md` for test evidence, and
+`docs/text-only-release-candidate.md` for the GitHub release boundary.
 
 ## 数据与隐私边界
 

@@ -284,6 +284,7 @@ describe("HTTP MVP flow", () => {
     for (const route of [
       "/",
       "/collect",
+      "/text-cards",
       "/review",
       "/library",
       "/cards/example-card",

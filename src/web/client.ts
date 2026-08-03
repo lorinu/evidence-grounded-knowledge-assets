@@ -15,6 +15,7 @@ import {
   withDemo
 } from "./components.js";
 import type { Card, ReviewTask, Revision, Route, SearchResult } from "./model.js";
+import { bindTextOnly, textOnlyView } from "./text-only-view.js";
 
 const app = document.querySelector<HTMLElement>("#app")!;
 const demoMode = new URLSearchParams(window.location.search).has("demo");
@@ -28,6 +29,7 @@ function parseRoute(): Route {
   const url = new URL(window.location.href);
   const path = url.pathname.replace(/\/+$/u, "") || "/";
   if (path === "/collect") return { name: "collect" };
+  if (path === "/text-cards") return { name: "textCards" };
   if (path === "/review") {
     const cardId = url.searchParams.get("card");
     return cardId ? { name: "review", cardId } : { name: "review" };
@@ -64,6 +66,7 @@ function renderShell(route: Route, content: string) {
 
 function routeTitle(route: Route): string {
   switch (route.name) {
+    case "textCards": return "纯文本卡片";
     case "dashboard": return "总览";
     case "collect": return "添加收藏";
     case "review": return "待确认";
@@ -788,6 +791,10 @@ async function render() {
       case "collect":
         renderShell(route, collectView());
         bindCollect();
+        break;
+      case "textCards":
+        renderShell(route, textOnlyView());
+        bindTextOnly(api);
         break;
       case "review": {
         reviewTasks = await api.listReviewTasks();

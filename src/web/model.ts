@@ -137,6 +137,7 @@ export type ReviewTask = {
 export type Route =
   | { name: "dashboard" }
   | { name: "collect" }
+  | { name: "textCards" }
   | { name: "review"; cardId?: string }
   | { name: "library" }
   | { name: "card"; cardId: string }
@@ -145,3 +146,33 @@ export type Route =
       query: string;
       intent?: "task_solving" | "practice" | "general";
     };
+
+export type TextOnlyCard =
+  | {
+      cardType: "interview_question_set"; id: string; company: string | null; role: string | null; title: string;
+      questions: Array<{ rawQuestion: string; normalizedQuestion: string; assessmentFocus: string; assessmentFocusSource: "ai_derived"; sourceQuote: string }>;
+    }
+  | { cardType: "knowledge_framework"; id: string; title: string; coreSummary: string; sourceQuote: string; knowledgeStructure: Array<{ childId: string; title: string; sourceQuote: string }> }
+  | { cardType: "knowledge_point"; id: string; parentId: string; title: string; coreContent: string; sourceQuote: string }
+  | { cardType: "single_knowledge"; id: string; title: string; coreContent: string; sourceQuote: string }
+  | {
+      cardType: "experience_learning"; id: string; title: string; authorBackground: string | null; experienceContext: string;
+      contentAttribute: "personal_experience" | "author_viewpoint"; conclusions: Array<{ conclusion: string; sourceQuote: string }>; applicableScenario: string;
+    };
+
+export type TextOnlyRun = {
+  id: string;
+  sourceUrl: string;
+  status: "queued" | "processing" | "completed" | "unsupported" | "failed";
+  stage: "queued" | "extracting" | "classifying" | "generating" | "completed" | "unsupported" | "failed";
+  extraction?: {
+    title: string; body: string; sourceUrl: string; canonicalUrl: string; extractedAt: string;
+    diagnostics: { blockedImageMediaRequests: number; rawCandidateCount: number; survivingBlockCount: number; cleanedBodyChars: number };
+  };
+  classification?: { type: "interview" | "knowledge" | "experience" | "unsupported"; confidence: number; reason: string; source: "llm" | "extraction_gate" };
+  templateType?: "interview" | "knowledge" | "experience";
+  templateVersion?: string;
+  result?: { templateType: "interview" | "knowledge" | "experience"; templateVersion: string; cards: TextOnlyCard[] };
+  failureCode?: string;
+  failureReason?: string;
+};

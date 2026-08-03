@@ -4,6 +4,7 @@ dist/
 public/app.js
 data/
 .env
+.env.text-only-session
 coverage/
 *.log
 playwright-report/

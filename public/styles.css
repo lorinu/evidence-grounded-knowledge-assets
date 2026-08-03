@@ -1956,7 +1956,7 @@ a {
     inset: auto 0 0;
     z-index: 40;
     display: grid;
-    grid-template-columns: repeat(5, 1fr);
+    grid-template-columns: repeat(6, 1fr);
     min-height: calc(62px + env(safe-area-inset-bottom));
     border-top: 1px solid var(--line);
     background: rgba(255, 253, 248, 0.96);
@@ -2177,6 +2177,102 @@ a {
   .search-result {
     grid-template-columns: 1fr;
     padding: 18px;
+  }
+}
+
+.text-only-result {
+  display: grid;
+  gap: 18px;
+  margin-top: 24px;
+}
+
+.text-debug-panel,
+.text-classification,
+.text-generated-result {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: clamp(18px, 3vw, 28px);
+  background: var(--paper);
+}
+
+.text-source-body {
+  max-height: 320px;
+  overflow: auto;
+  white-space: pre-wrap;
+  line-height: 1.75;
+}
+
+.text-classification > div,
+.text-generated-result > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.text-classification > div strong {
+  font-size: 28px;
+  color: var(--accent);
+}
+
+.text-card-grid {
+  display: grid;
+  gap: 16px;
+  margin-top: 18px;
+}
+
+.text-generated-card {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 20px;
+  background: color-mix(in srgb, var(--paper) 94%, var(--accent) 6%);
+}
+
+.text-card-meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 10px;
+}
+
+.text-card-meta div {
+  border-left: 2px solid var(--line);
+  padding-left: 10px;
+}
+
+.text-card-meta dt,
+.text-source-quote small {
+  color: var(--ink-muted);
+  font-size: 11px;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+}
+
+.text-card-meta dd {
+  margin: 4px 0 0;
+}
+
+.text-card-list {
+  display: grid;
+  gap: 14px;
+  padding-left: 24px;
+}
+
+.text-source-quote {
+  margin: 12px 0 0;
+  border-left: 3px solid var(--accent);
+  padding: 10px 14px;
+  background: var(--paper);
+}
+
+.text-source-quote p {
+  margin: 4px 0 0;
+}
+
+@media (max-width: 767px) {
+  .text-classification > div,
+  .text-generated-result > header {
+    align-items: flex-start;
+    flex-direction: column;
   }
 }
 

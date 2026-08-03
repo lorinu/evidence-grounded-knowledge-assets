@@ -1,5 +1,5 @@
 import { demoRevisions, demoSearch, initialDemoCards } from "./fixtures.js";
-import type { Card, ReviewTask, Revision, SearchResult } from "./model.js";
+import type { Card, ReviewTask, Revision, SearchResult, TextOnlyRun } from "./model.js";
 
 let demoCards = structuredClone(initialDemoCards);
 
@@ -63,6 +63,21 @@ export class KnowledgeApi {
       Object.assign(run, await request(`/api/ingestions/${run.id}`));
     }
     throw new Error("内容处理超时，请通过任务状态稍后重试。");
+  }
+
+  async createTextCard(url: string, onUpdate?: (run: TextOnlyRun) => void): Promise<TextOnlyRun> {
+    const run = await request<TextOnlyRun>("/api/text-card-runs", {
+      method: "POST",
+      body: JSON.stringify({ url, wait: false })
+    });
+    onUpdate?.(run);
+    for (let attempt = 0; attempt < 240; attempt += 1) {
+      if (["completed", "unsupported", "failed"].includes(run.status)) return run;
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      Object.assign(run, await request<TextOnlyRun>(`/api/text-card-runs/${run.id}`));
+      onUpdate?.(run);
+    }
+    throw new Error("纯文本知识卡片处理超时，请稍后通过任务状态重试。");
   }
 
   async save(card: Card, input: {

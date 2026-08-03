@@ -37,6 +37,7 @@ export function icon(name: keyof typeof icons, className = ""): string {
 }
 
 const navigation = [
+  { route: "textCards", label: "纯文本卡片", path: "/text-cards", icon: "spark" as const },
   { route: "dashboard", label: "总览", path: "/", icon: "dashboard" as const },
   { route: "collect", label: "添加收藏", path: "/collect", icon: "collect" as const },
   { route: "review", label: "待确认", path: "/review", icon: "review" as const },
